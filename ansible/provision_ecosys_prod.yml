@@ -1,0 +1,149 @@
+---
+# ==============================================================================
+# Playbook de Aprovisionamiento - Servidor de Producción Ecosys
+# Nodo: ecosys-production-core (16.59.189.124)
+# ==============================================================================
+
+- name: Aprovisionar Servidor de Producción Ecosys
+  hosts: ecosys_prod
+  become: yes
+  vars:
+    deploy_user: "github-actions-deploy"
+    ansible_ssh_pubkey_eprab: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDCqq5TQ6xnfvsWe+RS0eeTpbRmWcn2V6A3aQQTpM7ztSSD28875xX4jmcE4DuIJSFvlyCC5WP7oB5vHSOype2i6jS480JPloARjBlgu6ET54CmHZ+yQ5knVHYW/ec9fZNus3Fv5zWNuFzovRrA6htFZ1DCMiniGbzwtn2P7w3ui/pRK1kX2N6eZdVqkmH5rePelP8Tm+AVB0f2TFdqAVLQ8BikxKOb6VK39wHo3pjJEX7LdSdK5GOpDOSK7z+zqpX+Q8vAN4alckqu8+O5asvklxa5+uEjk2xHWgZGQWXt1HDdEhqpNZxlkkGo7furNUfgoUNbNLpxNwRMRGDWWHLr ssh-key-2026-10-09"
+
+  tasks:
+    # --------------------------------------------------------------------------
+    # 1. ACTUALIZACIÓN Y DEPENDENCIAS BASE
+    # --------------------------------------------------------------------------
+    - name: 1.1 Actualizar caché de APT e instalar paquetes esenciales
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+        name:
+          - curl
+          - git
+          - ufw
+          - python3
+          - python3-pip
+          - ca-certificates
+          - gnupg
+          - apt-transport-https
+        state: present
+
+    # --------------------------------------------------------------------------
+    # 2. USUARIO DE DESPLIEGUE Y ACCESO SSH
+    # --------------------------------------------------------------------------
+    - name: 2.1 Crear grupo docker si no existe
+      group:
+        name: docker
+        state: present
+
+    - name: 2.2 Crear usuario de despliegue ({{ deploy_user }})
+      user:
+        name: "{{ deploy_user }}"
+        shell: /bin/bash
+        groups: [sudo, docker]
+        append: yes
+        state: present
+
+    - name: 2.3 Configurar Sudo sin contraseña para {{ deploy_user }}
+      copy:
+        content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+        dest: "/etc/sudoers.d/{{ deploy_user }}"
+        mode: '0440'
+        validate: 'visudo -cf %s'
+
+    - name: 2.4 Inyectar llaves SSH autorizadas para {{ deploy_user }}
+      authorized_key:
+        user: "{{ deploy_user }}"
+        state: present
+        key: "{{ item }}"
+      loop:
+        - "{{ ansible_ssh_pubkey_eprab }}"
+        - "{{ lookup('file', '/home/thiago/invytazyon.pem.pub', errors='ignore') | default(omit) }}"
+
+    - name: 2.5 Heredar llaves existentes de usuario ubuntu hacia {{ deploy_user }}
+      shell: |
+        if [ -f /home/ubuntu/.ssh/authorized_keys ]; then
+          cat /home/ubuntu/.ssh/authorized_keys >> /home/{{ deploy_user }}/.ssh/authorized_keys
+          sort -u /home/{{ deploy_user }}/.ssh/authorized_keys -o /home/{{ deploy_user }}/.ssh/authorized_keys
+          chown -R {{ deploy_user }}:{{ deploy_user }} /home/{{ deploy_user }}/.ssh
+          chmod 700 /home/{{ deploy_user }}/.ssh
+          chmod 600 /home/{{ deploy_user }}/.ssh/authorized_keys
+        fi
+      changed_when: false
+
+    # --------------------------------------------------------------------------
+    # 3. MOTOR DOCKER OFICIAL Y DOCKER COMPOSE PLUGIN
+    # --------------------------------------------------------------------------
+    - name: 3.1 Crear directorio para keyring de Docker
+      file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: 3.2 Descargar llave GPG oficial de Docker
+      get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: '0644'
+
+    - name: 3.3 Agregar repositorio oficial de Docker
+      apt_repository:
+        repo: "deb [arch={{ 'amd64' if ansible_architecture == 'x86_64' else 'arm64' }} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+        state: present
+        filename: docker
+
+    - name: 3.4 Instalar Docker Engine y plugins oficiales
+      apt:
+        update_cache: yes
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+
+    - name: 3.5 Asegurar que Docker esté iniciado y habilitado
+      systemd:
+        name: docker
+        state: started
+        enabled: yes
+
+    # --------------------------------------------------------------------------
+    # 4. PREPARACIÓN DEL ENTORNO ECOSYS
+    # --------------------------------------------------------------------------
+    - name: "4.1 Crear directorio /home/{{ deploy_user }}/ecosys"
+      file:
+        path: "/home/{{ deploy_user }}/ecosys"
+        state: directory
+        owner: "{{ deploy_user }}"
+        group: "{{ deploy_user }}"
+        mode: '0755'
+
+    - name: "4.2 Crear red Docker externa: red_datos"
+      shell: docker network inspect red_datos >/dev/null 2>&1 || docker network create red_datos
+      changed_when: false
+
+    - name: "4.3 Crear red Docker externa: red_publica"
+      shell: docker network inspect red_publica >/dev/null 2>&1 || docker network create red_publica
+      changed_when: false
+
+    # --------------------------------------------------------------------------
+    # 5. FIREWALL UFW
+    # --------------------------------------------------------------------------
+    - name: 5.1 Permitir puertos SSH (22), HTTP (80) y HTTPS (443)
+      ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop:
+        - '22'
+        - '80'
+        - '443'
+
+    - name: 5.2 Habilitar firewall UFW
+      ufw:
+        state: enabled
+        default: deny
