@@ -1,12 +1,10 @@
 <template>
   <div class="origami-envelope-container" :class="{ 'is-open': isOpen, 'is-released': isReleased }">
-    <!-- El sobre físico (se remueve al abrirse completamente) -->
+    <!-- El envoltorio de origami (se remueve al finalizar la transición) -->
     <div v-if="!isReleased" class="origami-wrapper" id="envelope-3">
-      <div class="origami-box relative w-[90vw] max-w-[400px] aspect-square mx-auto">
-        
-        <!-- CAPA 1: Fondo crema del origami -->
+      <div class="origami-box relative">
         <div class="origami-back"></div>
-
+        
         <!-- Solapas que se desdoblan en orden -->
         <div class="origami-flap flap-left"></div>
         <div class="origami-flap flap-right"></div>
@@ -15,18 +13,30 @@
         
         <!-- Sello Central -->
         <div 
-          class="origami-seal cursor-pointer transition-transform hover:scale-110 active:scale-95" 
+          class="origami-seal transition-transform" 
+          :class="[
+            lifecycle.isVideoReady.value 
+              ? 'cursor-pointer hover:scale-110 active:scale-95' 
+              : 'cursor-wait opacity-85'
+          ]"
           id="seal-3" 
-          title="Haz clic para desdoblar"
+          :title="lifecycle.isVideoReady.value ? 'Haz clic para desdoblar' : 'Preparando invitación...'"
           @click="openEnvelope"
         >
-          <div class="seal-inner">
-            <span class="text-2xl">❤️</span>
+          <div class="seal-inner flex items-center justify-center">
+            <span v-if="!lifecycle.isVideoReady.value" class="w-6 h-6 border-2 border-pink-400 border-t-transparent rounded-full animate-spin"></span>
+            <span v-else class="text-2xl">❤️</span>
           </div>
         </div>
       </div>
-      <div class="interaction-tip mt-8 text-center text-slate-800 font-bold tracking-wider" v-if="!isOpen">
-        Toca el corazón
+      <div class="interaction-tip mt-8 text-center text-slate-800 font-bold tracking-wider flex items-center justify-center gap-2" v-if="!isOpen">
+        <template v-if="!lifecycle.isVideoReady.value">
+          <span class="inline-block w-3.5 h-3.5 border-2 border-pink-500 border-t-transparent rounded-full animate-spin"></span>
+          Cargando video de portada...
+        </template>
+        <template v-else>
+          Toca el corazón
+        </template>
       </div>
     </div>
 
@@ -46,9 +56,11 @@
 <script setup>
 import { ref, defineEmits } from 'vue';
 import { useAudioFX } from '../../composables/useAudioFX';
+import { useInvitationLifecycle } from '../../composables/useInvitationLifecycle';
 
 const emit = defineEmits(['opened']);
 const audioFX = useAudioFX();
+const lifecycle = useInvitationLifecycle();
 
 const isOpen = ref(false);
 const isReleased = ref(false);
@@ -56,7 +68,9 @@ const isCardVisible = ref(false);
 
 const openEnvelope = () => {
   if (isOpen.value) return;
+  if (!lifecycle.isVideoReady.value) return;
   
+  lifecycle.triggerFirstTouch();
   audioFX.playEnvelopeAudio('origami');
   isOpen.value = true;
   
@@ -66,6 +80,7 @@ const openEnvelope = () => {
   }, 1200);
   
   setTimeout(() => {
+    lifecycle.notifyEnvelopeOpened();
     emit('opened');
     // Esperamos 1.2s adicionales para liberar la tarjeta al scroll nativo
     setTimeout(() => {

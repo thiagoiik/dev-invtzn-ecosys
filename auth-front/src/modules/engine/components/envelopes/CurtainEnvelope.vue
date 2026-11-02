@@ -1,31 +1,34 @@
 <template>
   <div class="curtain-envelope-container" :class="{ 'is-open': isOpen, 'is-released': isReleased }">
-    <!-- El sobre físico (se remueve al abrirse completamente) -->
+    <!-- El telón y sus paneles (se desvanecen al terminar la animación) -->
     <div v-if="!isReleased" class="curtain-wrapper" id="envelope-5">
-      <div class="relative w-full h-screen overflow-hidden bg-black flex justify-center items-center">
+      <div class="w-full h-full relative overflow-hidden flex justify-center items-center" ref="sparklesRef">
         
-        <!-- Partículas (Sparkles) -->
-        <div class="sparkles-container absolute inset-0 z-10 pointer-events-none" ref="sparklesRef"></div>
-
-        <!-- Telón Izquierdo -->
-        <div class="curtain-panel panel-left bg-red-900 border-r border-red-800">
-           <div class="silk-folds"></div>
+        <!-- Panel Izquierdo de Seda -->
+        <div class="curtain-panel panel-left bg-gradient-to-r from-red-950 via-red-900 to-rose-950">
+          <div class="silk-folds"></div>
         </div>
 
-        <!-- Telón Derecho -->
-        <div class="curtain-panel panel-right bg-red-900 border-l border-red-800">
-           <div class="silk-folds"></div>
+        <!-- Panel Derecho de Seda -->
+        <div class="curtain-panel panel-right bg-gradient-to-l from-red-950 via-red-900 to-rose-950">
+          <div class="silk-folds"></div>
         </div>
 
         <!-- Broche Interactivo -->
         <div 
-          class="curtain-clasp cursor-pointer transition-transform hover:scale-110 active:scale-95" 
+          class="curtain-clasp transition-transform" 
+          :class="[
+            lifecycle.isVideoReady.value 
+              ? 'cursor-pointer hover:scale-110 active:scale-95' 
+              : 'cursor-wait opacity-85'
+          ]"
           id="seal-5" 
-          title="Toca la estrella para abrir el telón"
+          :title="lifecycle.isVideoReady.value ? 'Toca la estrella para abrir el telón' : 'Cargando video de portada...'"
           @click="openEnvelope"
         >
           <div class="w-16 h-16 bg-amber-400 rounded-full flex items-center justify-center border-4 border-amber-600 shadow-2xl">
-            <span class="text-3xl text-amber-100">⭐</span>
+            <span v-if="!lifecycle.isVideoReady.value" class="w-6 h-6 border-2 border-amber-800 border-t-transparent rounded-full animate-spin"></span>
+            <span v-else class="text-3xl text-amber-100">⭐</span>
           </div>
         </div>
       </div>
@@ -47,9 +50,11 @@
 <script setup>
 import { ref, defineEmits } from 'vue';
 import { useAudioFX } from '../../composables/useAudioFX';
+import { useInvitationLifecycle } from '../../composables/useInvitationLifecycle';
 
 const emit = defineEmits(['opened']);
 const audioFX = useAudioFX();
+const lifecycle = useInvitationLifecycle();
 
 const isOpen = ref(false);
 const isReleased = ref(false);
@@ -85,12 +90,15 @@ const generateSparkles = (count) => {
 
 const openEnvelope = () => {
   if (isOpen.value) return;
+  if (!lifecycle.isVideoReady.value) return;
   
+  lifecycle.triggerFirstTouch();
   audioFX.playEnvelopeAudio('curtain');
   isOpen.value = true;
   generateSparkles(40);
   
   setTimeout(() => {
+    lifecycle.notifyEnvelopeOpened();
     emit('opened');
     setTimeout(() => {
        isReleased.value = true;

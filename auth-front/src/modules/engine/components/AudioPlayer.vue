@@ -55,7 +55,8 @@
 </template>
 
 <script setup>
-import { ref, defineProps, onBeforeUnmount, watch } from 'vue';
+import { ref, onBeforeUnmount, watch } from 'vue';
+import { useInvitationLifecycle } from '../composables/useInvitationLifecycle';
 
 const props = defineProps({
   config: {
@@ -64,8 +65,24 @@ const props = defineProps({
   }
 });
 
+const lifecycle = useInvitationLifecycle();
 const isPlaying = ref(false);
 const audioRef = ref(null);
+
+watch(() => lifecycle.audioTrigger.value, (val) => {
+  if (val > 0 && !isPlaying.value && audioRef.value) {
+    if (audioRef.value.currentTime === 0 && props.config.audioStartOffset) {
+      audioRef.value.currentTime = props.config.audioStartOffset;
+    }
+    audioRef.value.play()
+      .then(() => {
+        isPlaying.value = true;
+      })
+      .catch(err => {
+        console.warn("Autoplay audio blocked or pending user interaction:", err);
+      });
+  }
+});
 
 const togglePlay = () => {
   if (!audioRef.value) return;

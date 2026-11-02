@@ -91,4 +91,34 @@ describe('CoverBlock.vue', () => {
     expect(overlay.exists()).toBe(true);
     expect(overlay.attributes('style')).toContain('opacity: 0.45');
   });
+
+  it('debería renderizar la etiqueta video cuando mediaType es video y tiene videoUrl', () => {
+    const config = {
+      mediaType: 'video',
+      videoUrl: 'https://assets.invitazyon.online/videos/wedding-hero.mp4',
+      posterUrl: 'https://assets.invitazyon.online/img/wedding-poster.jpg'
+    };
+
+    const wrapper = mount(CoverBlock, {
+      props: { config }
+    });
+
+    const video = wrapper.find('video');
+    expect(video.exists()).toBe(true);
+    expect(video.attributes('poster')).toBe('https://assets.invitazyon.online/img/wedding-poster.jpg');
+    expect(video.find('source').attributes('src')).toBe('https://assets.invitazyon.online/videos/wedding-hero.mp4');
+  });
+
+  it('debería renderizar el canvas de partículas cuando mediaType es animation', () => {
+    const config = {
+      mediaType: 'animation'
+    };
+
+    const wrapper = mount(CoverBlock, {
+      props: { config }
+    });
+
+    const canvas = wrapper.find('canvas');
+    expect(canvas.exists()).toBe(true);
+  });
 });

@@ -192,8 +192,113 @@
               <input v-model="localConfig.cover.date" type="text" placeholder="Ej: 25 de Diciembre 2026" />
             </div>
 
+            <!-- Selector de Portada Dinámica (Foto / Video / Animación) -->
             <div class="form-group">
-              <label>Imagen de Fondo</label>
+              <label>Tipo de Portada</label>
+              <div class="grid grid-cols-3 gap-2 mt-1">
+                <button 
+                  type="button" 
+                  class="btn btn-sm text-xs flex flex-col h-auto py-2.5 px-1 border transition-all"
+                  :class="[(!localConfig.cover.mediaType || localConfig.cover.mediaType === 'image') ? 'bg-amber-400 text-slate-950 border-amber-400 font-bold' : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800']"
+                  @click="localConfig.cover.mediaType = 'image'"
+                >
+                  <span class="text-base">🖼️</span>
+                  <span class="text-[10px]">Foto Estática</span>
+                </button>
+                <button 
+                  type="button" 
+                  class="btn btn-sm text-xs flex flex-col h-auto py-2.5 px-1 border transition-all"
+                  :class="[localConfig.cover.mediaType === 'video' ? 'bg-amber-400 text-slate-950 border-amber-400 font-bold' : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800']"
+                  @click="localConfig.cover.mediaType = 'video'"
+                >
+                  <span class="text-base">🎬</span>
+                  <span class="text-[10px]">Video Corto</span>
+                </button>
+                <button 
+                  type="button" 
+                  class="btn btn-sm text-xs flex flex-col h-auto py-2.5 px-1 border transition-all"
+                  :class="[localConfig.cover.mediaType === 'animation' ? 'bg-amber-400 text-slate-950 border-amber-400 font-bold' : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800']"
+                  @click="localConfig.cover.mediaType = 'animation'"
+                >
+                  <span class="text-base">✨</span>
+                  <span class="text-[10px]">Animación</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Parámetros específicos de Video Corto -->
+            <div v-if="localConfig.cover.mediaType === 'video'" class="p-4 bg-slate-900/90 rounded-2xl border border-amber-400/30 space-y-3 mb-4">
+              <label class="text-xs text-amber-300 font-bold flex items-center justify-between">
+                <span>Video de Portada</span>
+                <span v-if="localConfig.cover.videoUrl" class="text-[10px] text-emerald-400 font-normal">✓ Video cargado</span>
+              </label>
+
+              <!-- Botón principal para cargar video desde el dispositivo al bucket -->
+              <div class="flex flex-col gap-2">
+                <label class="btn btn-outline border-amber-400/50 hover:bg-amber-400/10 text-amber-300 w-full flex items-center justify-center gap-2 cursor-pointer h-12 rounded-xl transition-all shadow-md">
+                  <span class="text-lg">📹</span>
+                  <span class="font-bold text-xs">{{ isUploadingVideo ? 'Subiendo video al bucket...' : 'Cargar Video desde el Dispositivo' }}</span>
+                  <span v-if="isUploadingVideo" class="loading loading-spinner loading-sm text-amber-400"></span>
+                  <input 
+                    type="file" 
+                    accept="video/mp4,video/webm,video/quicktime,video/mov,.mp4,.webm,.mov"
+                    @change="uploadCoverVideo"
+                    class="hidden"
+                    :disabled="isUploadingVideo"
+                  />
+                </label>
+                <div class="flex justify-between items-center text-[10px] text-slate-400 px-1">
+                  <span>MP4 o WebM vertical (Reels / Stories)</span>
+                  <span class="font-mono text-slate-500">Máx. 25MB</span>
+                </div>
+              </div>
+
+              <!-- Input por si se desea ingresar o editar una URL externa -->
+              <div class="pt-2 border-t border-slate-800/80">
+                <span class="text-[10px] text-slate-400 block mb-1">O escribe un enlace directo:</span>
+                <div class="flex gap-2">
+                  <input 
+                    v-model="localConfig.cover.videoUrl" 
+                    type="url" 
+                    placeholder="https://.../video.mp4" 
+                    class="flex-grow text-xs" 
+                  />
+                  <button 
+                    v-if="localConfig.cover.videoUrl" 
+                    type="button" 
+                    @click="localConfig.cover.videoUrl = ''" 
+                    class="btn btn-sm btn-outline text-xs h-[42px] px-3 bg-red-500/10 border-red-500/20 text-red-400 hover:bg-red-500/20 shrink-0"
+                    title="Quitar video"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              <!-- Switch de Audio del Video -->
+              <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+                <div>
+                  <span class="text-xs font-bold text-white block">Sonido del Video</span>
+                  <span class="text-[10px] text-slate-400 block">
+                    {{ localConfig.cover.videoHasAudio ? '🔊 Se escuchará el audio/voz del video al abrir' : '🔇 Video en silencio (suena la música de fondo)' }}
+                  </span>
+                </div>
+                <input 
+                  type="checkbox" 
+                  v-model="localConfig.cover.videoHasAudio" 
+                  class="toggle toggle-primary toggle-sm" 
+                />
+              </div>
+            </div>
+
+            <!-- Parámetros de Animación -->
+            <div v-if="localConfig.cover.mediaType === 'animation'" class="p-3 bg-slate-900/60 rounded-xl border border-amber-400/20 space-y-2 mb-4">
+              <p class="text-xs text-amber-300 font-bold">✨ Efecto de Partículas Activo</p>
+              <p class="text-[10px] text-slate-400">Se renderizan partículas flotantes doradas sobre tu imagen de fondo en tiempo real.</p>
+            </div>
+
+            <div class="form-group">
+              <label>{{ localConfig.cover.mediaType === 'video' ? 'Póster / Foto de Fondo (Fallback y WhatsApp)' : 'Imagen de Fondo' }}</label>
               <div class="flex flex-col gap-2">
                 <div class="flex gap-2">
                   <input v-model="localConfig.cover.coverPhoto" type="url" placeholder="https://..." class="flex-grow" />
@@ -2216,6 +2321,10 @@ const localConfig = ref({
     subtitle: '',
     date: '',
     coverPhoto: '',
+    mediaType: 'image',
+    videoUrl: '',
+    posterUrl: '',
+    videoHasAudio: false,
     titleColor: '#ffffff',
     subtitleColor: '#e2e8f0',
     headerLabelColor: '#fbbf24',
@@ -3123,6 +3232,46 @@ const removeImageUrl = async (index) => {
 
   localConfig.value.photo_carousel.images.splice(index, 1);
   toast.info('Imagen eliminada de la lista.');
+};
+
+const isUploadingVideo = ref(false);
+const uploadCoverVideo = async (event) => {
+  const files = event.target.files;
+  if (!files || files.length === 0) return;
+
+  const file = files[0];
+  const maxBytes = 25 * 1024 * 1024; // 25 MB
+  if (file.size > maxBytes) {
+    toast.error('El video supera el límite recomendado de 25MB para dispositivos móviles.');
+    event.target.value = '';
+    return;
+  }
+
+  isUploadingVideo.value = true;
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    // Si ya existía un video anterior almacenado en el bucket, intentar borrarlo
+    if (localConfig.value.cover.videoUrl && localConfig.value.cover.videoUrl.includes('/media/deployments/')) {
+      try {
+        await builderService.deleteMedia(deploymentId, localConfig.value.cover.videoUrl);
+      } catch (e) {}
+    }
+
+    const response = await builderService.uploadMedia(deploymentId, formData);
+    if (response.data && response.data.url) {
+      localConfig.value.cover.videoUrl = response.data.url;
+      toast.success('¡Video subido y almacenado en la nube exitosamente!');
+      saveStatus.value = 'unsaved';
+    }
+  } catch (error) {
+    console.error('Error al subir video:', error);
+    toast.error(error.response?.data?.error || 'Error al subir el video al servidor.');
+  } finally {
+    isUploadingVideo.value = false;
+    event.target.value = '';
+  }
 };
 
 const isUploadingCover = ref(false);

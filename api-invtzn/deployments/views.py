@@ -210,7 +210,11 @@ class DeploymentViewSet(viewsets.ModelViewSet):
                 else:
                     cover_config = custom_data.get('cover', {})
                 
-                image_url = cover_config.get('coverPhoto') or f"{base_url}/static/deployments/og-premium-card.png"
+                raw_image = cover_config.get('posterUrl') or cover_config.get('coverPhoto')
+                if raw_image and not any(raw_image.lower().endswith(ext) for ext in ['.mp4', '.webm', '.mov', '.ogg']):
+                    image_url = raw_image
+                else:
+                    image_url = f"{base_url}/static/deployments/og-premium-card.png"
         else:
             cover_config = {}
             if isinstance(custom_data.get('blocks'), list):

@@ -1,35 +1,43 @@
 <template>
   <div class="cyber-envelope-container" :class="{ 'is-open': isOpen, 'is-scanning': isScanning, 'is-released': isReleased }">
-    <!-- El sobre físico (se remueve al abrirse completamente) -->
+    <!-- Compuerta Cyber (se desvanece al terminar de abrirse) -->
     <div v-if="!isReleased" class="cyber-gate-wrapper" id="envelope-4">
-      <div class="cyber-gate-container relative w-full h-screen overflow-hidden bg-black flex justify-center items-center">
+      <div class="w-full h-full relative overflow-hidden flex justify-center items-center">
         
-        <!-- Puerta Metálica Izquierda -->
-        <div class="cyber-panel panel-left border-r-2 border-cyan-500/50">
+        <!-- Compuerta Izquierda -->
+        <div class="cyber-panel panel-left">
           <div class="panel-circuit-lines"></div>
         </div>
 
-        <!-- Puerta Metálica Derecha -->
-        <div class="cyber-panel panel-right border-l-2 border-cyan-500/50">
+        <!-- Compuerta Derecha -->
+        <div class="cyber-panel panel-right">
           <div class="panel-circuit-lines"></div>
         </div>
 
-        <!-- Rayo Láser de Escaneo -->
+        <!-- Haz Láser (Efecto de escaneo al hacer clic) -->
         <div class="laser-beam" id="cyber-laser" v-if="isScanning"></div>
 
         <!-- Lector Holográfico Interactivo -->
         <div 
-          class="fingerprint-scanner cursor-pointer" 
+          class="fingerprint-scanner" 
+          :class="[
+            lifecycle.isVideoReady.value 
+              ? 'cursor-pointer hover:scale-105 active:scale-95' 
+              : 'cursor-wait opacity-80'
+          ]"
           id="seal-4" 
-          title="Toca para iniciar escáner"
+          :title="lifecycle.isVideoReady.value ? 'Toca para iniciar escáner' : 'Cargando video de portada...'"
           @click="openEnvelope"
         >
-          <div class="scanner-ring" :class="{ 'animate-spin': isScanning }"></div>
+          <div class="scanner-ring" :class="{ 'animate-spin': isScanning || !lifecycle.isVideoReady.value }"></div>
           <div class="scanner-icon text-cyan-400 text-4xl">
-             <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4" /></svg>
+             <div v-if="!lifecycle.isVideoReady.value" class="w-12 h-12 flex items-center justify-center">
+               <span class="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></span>
+             </div>
+             <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4" /></svg>
           </div>
           <div class="scanner-text text-cyan-400 font-mono text-xs mt-2 font-bold tracking-widest uppercase">
-            {{ isScanning ? 'ANALIZANDO' : 'ESCANEAR' }}
+            {{ isScanning ? 'ANALIZANDO' : (!lifecycle.isVideoReady.value ? 'CARGANDO...' : 'ESCANEAR') }}
           </div>
         </div>
 
@@ -52,9 +60,11 @@
 <script setup>
 import { ref, defineEmits } from 'vue';
 import { useAudioFX } from '../../composables/useAudioFX';
+import { useInvitationLifecycle } from '../../composables/useInvitationLifecycle';
 
 const emit = defineEmits(['opened']);
 const audioFX = useAudioFX();
+const lifecycle = useInvitationLifecycle();
 
 const isOpen = ref(false);
 const isScanning = ref(false);
@@ -62,7 +72,9 @@ const isReleased = ref(false);
 
 const openEnvelope = () => {
   if (isOpen.value || isScanning.value) return;
+  if (!lifecycle.isVideoReady.value) return;
   
+  lifecycle.triggerFirstTouch();
   audioFX.playEnvelopeAudio('cyber');
   isScanning.value = true;
   
@@ -72,6 +84,7 @@ const openEnvelope = () => {
     isOpen.value = true;
     
     setTimeout(() => {
+      lifecycle.notifyEnvelopeOpened();
       emit('opened');
       setTimeout(() => {
          isReleased.value = true;

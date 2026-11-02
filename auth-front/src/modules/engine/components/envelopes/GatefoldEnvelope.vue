@@ -1,14 +1,14 @@
 <template>
   <div class="gatefold-envelope-container" :class="{ 'is-open': isOpen, 'is-released': isReleased }">
-    <!-- El sobre físico (se remueve al abrirse completamente) -->
+    <!-- El tríptico y sus puertas (se remueven al finalizar la transición) -->
     <div v-if="!isReleased" class="gatefold-wrapper" id="envelope-2">
-      <div class="gatefold-container relative w-full max-w-2xl aspect-[3/4] mx-auto perspective-1000">
+      <div class="gatefold-container relative perspective-1000">
         
         <!-- Puerta Izquierda -->
         <div class="gatefold-door door-left">
           <div class="door-inner-pattern"></div>
         </div>
-        
+
         <!-- Puerta Derecha -->
         <div class="gatefold-door door-right">
           <div class="door-inner-pattern"></div>
@@ -16,22 +16,34 @@
 
         <!-- Listón y Moño interactivo -->
         <div 
-          class="ribbon-bow-container cursor-pointer transition-transform hover:scale-105" 
+          class="ribbon-bow-container transition-transform" 
+          :class="[
+            lifecycle.isVideoReady.value 
+              ? 'cursor-pointer hover:scale-105 active:scale-95' 
+              : 'cursor-wait opacity-85'
+          ]"
           id="seal-2" 
-          title="Toca el lazo para desatar"
+          :title="lifecycle.isVideoReady.value ? 'Toca el lazo para desatar' : 'Preparando invitación...'"
           @click="openEnvelope"
         >
           <div class="ribbon-band-horizontal"></div>
           <div class="ribbon-bow-knot flex justify-center items-center">
              <div class="w-16 h-16 rounded-full bg-slate-100 shadow-md flex items-center justify-center border-2 border-slate-200">
-               🎀
+               <span v-if="!lifecycle.isVideoReady.value" class="w-6 h-6 border-2 border-slate-400 border-t-transparent rounded-full animate-spin"></span>
+               <span v-else>🎀</span>
              </div>
           </div>
         </div>
 
       </div>
-      <div class="interaction-tip mt-6 text-center text-slate-800 font-serif" v-if="!isOpen">
-        Toca el lazo central de seda
+      <div class="interaction-tip mt-6 text-center text-slate-800 font-serif flex items-center justify-center gap-2" v-if="!isOpen">
+        <template v-if="!lifecycle.isVideoReady.value">
+          <span class="inline-block w-3.5 h-3.5 border-2 border-slate-500 border-t-transparent rounded-full animate-spin"></span>
+          Cargando video de portada...
+        </template>
+        <template v-else>
+          Toca el lazo central de seda
+        </template>
       </div>
     </div>
 
@@ -51,9 +63,11 @@
 <script setup>
 import { ref, defineEmits } from 'vue';
 import { useAudioFX } from '../../composables/useAudioFX';
+import { useInvitationLifecycle } from '../../composables/useInvitationLifecycle';
 
 const emit = defineEmits(['opened']);
 const audioFX = useAudioFX();
+const lifecycle = useInvitationLifecycle();
 
 const isOpen = ref(false);
 const isReleased = ref(false);
@@ -61,7 +75,9 @@ const isCardVisible = ref(false);
 
 const openEnvelope = () => {
   if (isOpen.value) return;
+  if (!lifecycle.isVideoReady.value) return;
   
+  lifecycle.triggerFirstTouch();
   audioFX.playEnvelopeAudio('gatefold');
   isOpen.value = true;
   
@@ -71,6 +87,7 @@ const openEnvelope = () => {
   }, 500);
   
   setTimeout(() => {
+    lifecycle.notifyEnvelopeOpened();
     emit('opened');
     setTimeout(() => {
        isReleased.value = true;

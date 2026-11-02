@@ -17,18 +17,33 @@
         
         <!-- Sello de lacre interactivo -->
         <div 
-          class="envelope-wax-seal cursor-pointer transition-all hover:scale-110 active:scale-95" 
+          class="envelope-wax-seal transition-all" 
+          :class="[
+            lifecycle.isVideoReady.value 
+              ? 'cursor-pointer hover:scale-110 active:scale-95' 
+              : 'cursor-wait opacity-85'
+          ]"
           id="seal-1" 
-          title="Toca el lacre para abrir"
+          :title="lifecycle.isVideoReady.value ? 'Toca el lacre para abrir' : 'Preparando invitación...'"
           @click="openEnvelope"
         >
-          <div class="seal-crest">S&A</div>
-          <div class="seal-crack-line"></div>
+          <!-- Spinner de precarga elegante si el video aún se está bufferizando -->
+          <div v-if="!lifecycle.isVideoReady.value" class="w-6 h-6 border-2 border-amber-300 border-t-transparent rounded-full animate-spin"></div>
+          <template v-else>
+            <div class="seal-crest">S&A</div>
+            <div class="seal-crack-line"></div>
+          </template>
         </div>
       </div>
 
-      <div class="interaction-tip animate-pulse mt-8 text-white font-serif tracking-widest text-sm" v-if="!isOpen">
-        Toca el sello de lacre dorado
+      <div class="interaction-tip animate-pulse mt-8 text-white font-serif tracking-widest text-sm flex items-center justify-center gap-2" v-if="!isOpen">
+        <template v-if="!lifecycle.isVideoReady.value">
+          <span class="inline-block w-3.5 h-3.5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin"></span>
+          Cargando video de portada...
+        </template>
+        <template v-else>
+          Toca el sello de lacre dorado
+        </template>
       </div>
     </div>
 
@@ -48,9 +63,11 @@
 <script setup>
 import { ref, defineEmits } from 'vue';
 import { useAudioFX } from '../../composables/useAudioFX';
+import { useInvitationLifecycle } from '../../composables/useInvitationLifecycle';
 
 const emit = defineEmits(['opened']);
 const audioFX = useAudioFX();
+const lifecycle = useInvitationLifecycle();
 
 const isOpen = ref(false);
 const isReleased = ref(false);
@@ -58,8 +75,13 @@ const isCardVisible = ref(false);
 
 const openEnvelope = () => {
   if (isOpen.value) return;
+  // Bloquear apertura hasta que el video de portada esté listo
+  if (!lifecycle.isVideoReady.value) return;
   
-  // Reproducir sonido
+  // Activar primer toque: despierta el autoplay de audio y video
+  lifecycle.triggerFirstTouch();
+
+  // Reproducir sonido físico del sobre
   audioFX.playEnvelopeAudio('classic');
   isOpen.value = true;
   
@@ -69,6 +91,7 @@ const openEnvelope = () => {
   }, 800);
   
   setTimeout(() => {
+    lifecycle.notifyEnvelopeOpened();
     emit('opened');
     // Esperamos 2.0s en total (1.2s de animación de deslizamiento y caída) para liberar la tarjeta al scroll
     setTimeout(() => {
