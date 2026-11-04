@@ -57,29 +57,27 @@ class OrderViewSet(viewsets.ModelViewSet):
             return Response({'error': 'No autorizado'}, status=403)
             
         order = self.get_object()
-        if order.status == Order.StatusChoices.COMPLETED:
-            return Response({'error': 'La orden ya está completada'}, status=400)
-            
-        order.status = Order.StatusChoices.COMPLETED
-        order.save()
+        if order.status != Order.StatusChoices.COMPLETED:
+            order.status = Order.StatusChoices.COMPLETED
+            order.save()
         
+        if hasattr(order, 'payment') and order.payment:
+            order.payment.success = True
+            order.payment.save()
+
         if order.deployment:
             from deployments.models import Deployment
             order.deployment.is_paid = True
             order.deployment.status = Deployment.StatusChoices.LIVE
             order.deployment.save()
             
-        if hasattr(order, 'payment') and order.payment:
-            order.payment.success = True
-            order.payment.save()
-            
-        return Response({'success': True, 'message': 'Orden forzada a completada y despliegue activado.'})
+        return Response({'success': True, 'message': f'Orden #{order.id} forzada a completada y despliegue activado.'})
 
     @action(detail=False, methods=['post'], url_path='force-activation-by-deployment')
     def force_activation_by_deployment(self, request):
         """
-        DevTool: Localiza la orden de pago pendiente más reciente asociada a un ID de Diseño
-        (deployment_id) y fuerza su cobro para activarla.
+        DevTool: Activa directamente un diseño (deployment_id) a estado LIVE y pagado.
+        Si existe una orden previa la completa; si no existe, la crea en modo Bypass.
         """
         profile = self._get_user_profile()
         if not profile or profile.custom_role not in ['ADMIN', 'FRANCHISEE']:
@@ -88,27 +86,63 @@ class OrderViewSet(viewsets.ModelViewSet):
         deployment_id = request.data.get('deployment_id')
         if not deployment_id:
             return Response({'error': 'El ID del diseño (deployment_id) es requerido.'}, status=400)
+
+        from deployments.models import Deployment
+        try:
+            deployment = Deployment.objects.get(id=deployment_id)
+        except Deployment.DoesNotExist:
+            return Response({'error': f'El diseño #{deployment_id} no existe.'}, status=404)
             
-        # Localizar la última orden creada para este diseño que no esté completada o esté pendiente
-        order = Order.objects.filter(deployment_id=deployment_id).order_by('-created_at').first()
-        if not order:
-            return Response({'error': f'No se encontró ninguna orden de pago asociada al diseño #{deployment_id}.'}, status=404)
-            
-        if order.status == Order.StatusChoices.COMPLETED:
-            return Response({'error': f'La orden #{order.id} asociada al diseño ya está completada.'}, status=400)
-            
-        # Completar la orden. El handler post_save se encargará de activar el deployment y marcarlo como pagado.
-        order.status = Order.StatusChoices.COMPLETED
-        order.save()
+        # Localizar si existe una orden creada para este diseño
+        order = Order.objects.filter(deployment_id=deployment.id).order_by('-created_at').first()
+        order_user = deployment.user or (profile.remote_auth_id if profile else request.user.id)
         
-        # Sincronizar el estado del pago por si acaso
-        if hasattr(order, 'payment') and order.payment:
-            order.payment.success = True
-            order.payment.save()
+        if order:
+            if order.status != Order.StatusChoices.COMPLETED:
+                order.status = Order.StatusChoices.COMPLETED
+                order.save()
+            if hasattr(order, 'payment') and order.payment:
+                order.payment.success = True
+                order.payment.save()
+        else:
+            # Bypass: Crear orden completada para mantener coherencia en base de datos
+            from django.utils import timezone
+            total = deployment.product.base_price if (deployment.product and deployment.product.base_price) else 0.00
+            order = Order.objects.create(
+                user=order_user,
+                deployment=deployment,
+                subtotal_amount=total,
+                total_amount=total,
+                status=Order.StatusChoices.COMPLETED,
+                origin=Order.OriginChoices.ONLINE
+            )
+            if deployment.product:
+                from sales.models import OrderItem
+                OrderItem.objects.create(
+                    order=order,
+                    product=deployment.product,
+                    quantity=1,
+                    price_at_sale=total
+                )
+            from sales.models import PaymentTransaction
+            PaymentTransaction.objects.create(
+                order=order,
+                provider='DevTools Bypass',
+                transaction_id=f'BYPASS-{deployment.id}-{int(timezone.now().timestamp())}',
+                payment_method='CARD',
+                success=True
+            )
+
+        # Garantizar que el diseño quede LIVE e is_paid=True
+        deployment.status = Deployment.StatusChoices.LIVE
+        deployment.is_paid = True
+        if not deployment.user:
+            deployment.user = order_user
+        deployment.save()
             
         return Response({
             'success': True,
-            'message': f'Orden #{order.id} para el diseño #{deployment_id} completada con éxito.'
+            'message': f'Diseño #{deployment.id} ({deployment.slug}) activado exitosamente (Orden #{order.id}).'
         })
 
     @action(detail=True, methods=['post'], url_path='complete-pos')
