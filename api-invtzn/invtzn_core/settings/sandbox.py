@@ -26,11 +26,10 @@ if not db_url:
 
 telemetry_db_url = os.environ.get('TELEMETRY_DB_URL')
 if not telemetry_db_url:
-    tel_user = os.environ.get('TELEMETRY_DB_USER', os.environ.get('API_INVTZN_DB_USER'))
-    tel_password = os.environ.get('TELEMETRY_DB_PASSWORD', os.environ.get('API_INVTZN_DB_PASSWORD'))
-    tel_name = os.environ.get('TELEMETRY_DB_NAME')
-    if tel_user and tel_password and tel_name:
-        telemetry_db_url = f'postgres://{tel_user}:{tel_password}@{db_host}:{db_port}/{tel_name}'
+    tel_user = os.environ.get('TELEMETRY_DB_USER', os.environ.get('API_INVTZN_DB_USER', 'api_invtzn_sandbox_user'))
+    tel_password = os.environ.get('TELEMETRY_DB_PASSWORD', os.environ.get('API_INVTZN_DB_PASSWORD', 'invtzn_password_secure_sandbox'))
+    tel_name = os.environ.get('TELEMETRY_DB_NAME', 'telemetry_sandbox')
+    telemetry_db_url = f'postgres://{tel_user}:{tel_password}@{db_host}:{db_port}/{tel_name}'
 
 DATABASES = {
     'default': dj_database_url.config(
@@ -40,7 +39,7 @@ DATABASES = {
     'telemetry_db': dj_database_url.parse(
         telemetry_db_url,
         conn_max_age=600
-    ) if telemetry_db_url else dj_database_url.config(env='TELEMETRY_DB_URL', conn_max_age=600)
+    )
 }
 if not DATABASES['default']:
     raise ValueError("CRÍTICO: La base de datos centralizada debe estar configurada en el entorno Sandbox.")
