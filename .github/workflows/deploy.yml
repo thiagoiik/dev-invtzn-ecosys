@@ -228,6 +228,7 @@ jobs:
             
             cd /home/${{ secrets.SSH_USER }}/ecosys/api-invtzn
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate
+            docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate --database=telemetry_db
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py collectstatic --noinput
             
             # Limpiar imágenes huérfanas
@@ -335,6 +336,7 @@ jobs:
             
             cd /home/${{ secrets.SSH_USER }}/ecosys/api-invtzn
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate
+            docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate --database=telemetry_db
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py collectstatic --noinput
             
             # Limpiar imágenes obsoletas
