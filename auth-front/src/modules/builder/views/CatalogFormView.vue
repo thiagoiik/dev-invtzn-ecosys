@@ -111,6 +111,20 @@
           <div class="space-y-4">
             <h3 class="text-sm font-black text-sky-400 uppercase tracking-widest border-b border-slate-700/50 pb-2">✉ Confirmación de Asistencia (RSVP)</h3>
 
+            <div class="flex items-start justify-between bg-slate-900/40 p-4 rounded-2xl border border-slate-700/40 gap-4">
+              <div class="space-y-1">
+                <span class="text-xs font-bold text-slate-200 block">Activar confirmación de asistencia</span>
+                <p class="text-[10px] text-slate-400 leading-normal">
+                  Si la apagas, el formulario se oculta y no se aceptan nuevas respuestas.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                v-model="localConfig.has_rsvp"
+                class="switch-input flex-shrink-0"
+              />
+            </div>
+
             <div class="form-group">
               <label>Título Sección RSVP</label>
               <input v-model="localConfig.rsvp.title" type="text" placeholder="Ej: Confirma tu Asistencia" />
@@ -414,6 +428,7 @@ const localConfig = ref({
     subtitle: 'Nos encantaría contar con tu presencia.',
     whatsappPhone: ''
   },
+  has_rsvp: true,
   has_timer: false,
   timer: {
     title: 'Cuenta Regresiva',
@@ -533,6 +548,7 @@ const loadData = async () => {
         localConfig.value.has_timeline = custom.has_timeline ?? false;
         localConfig.value.has_music = custom.has_music ?? false;
         localConfig.value.has_dress_code = custom.has_dress_code ?? false;
+        localConfig.value.has_rsvp = custom.has_rsvp ?? !custom.hide_rsvp;
         localConfig.value.audioUrl = custom.audioUrl ?? '';
         localConfig.value.og_title = custom.og_title ?? '';
         localConfig.value.og_description = custom.og_description ?? '';

@@ -195,6 +195,9 @@ const componentMap = {
   InvitationTextBlock: InvitationTextBlock
 };
 
+// Interruptor RSVP: ausente equivale a activado; hide_rsvp se mantiene por compatibilidad
+const rsvpEnabled = computed(() => props.customData.has_rsvp !== false && !props.customData.hide_rsvp);
+
 const orderedBlocks = computed(() => {
   // Caso 1: Estructura moderna con ordenamiento dinámico
   if (Array.isArray(props.customData.blocks)) {
@@ -235,7 +238,7 @@ const orderedBlocks = computed(() => {
           visible: b.visible !== false
         };
       })
-      .filter(b => b.component && b.visible);
+      .filter(b => b.component && b.visible && (b.id !== 'rsvp' || rsvpEnabled.value));
 
     const hasDressCode = list.some(b => b.id === 'dress_code');
     if (!hasDressCode && props.customData.has_dress_code) {
@@ -318,7 +321,7 @@ const orderedBlocks = computed(() => {
     });
   }
 
-  if (!props.customData.hide_rsvp) {
+  if (rsvpEnabled.value) {
     fallback.push({
       id: 'rsvp',
       component: RsvpFormBlock,

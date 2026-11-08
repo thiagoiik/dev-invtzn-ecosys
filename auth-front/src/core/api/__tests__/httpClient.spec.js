@@ -28,14 +28,14 @@ describe('HTTP Client - Interceptores', () => {
     vi.restoreAllMocks();
   });
 
-  it('debería inyectar el header Authorization si existe un token', () => {
+  it('debería inyectar el header Authorization si existe un token', async () => {
     const store = useAuthStore();
     store.token = 'mi-token-secreto';
 
     const requestInterceptor = httpClient.interceptors.request.handlers.find(h => h.fulfilled);
     
     const config = { headers: {} };
-    const result = requestInterceptor.fulfilled(config);
+    const result = await requestInterceptor.fulfilled(config);
 
     expect(result.headers.Authorization).toBe('Bearer mi-token-secreto');
   });

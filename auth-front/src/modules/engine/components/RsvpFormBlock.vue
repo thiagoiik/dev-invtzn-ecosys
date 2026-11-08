@@ -1,6 +1,7 @@
 <template>
   <div 
     class="py-12 px-6 max-w-4xl mx-auto bg-white/40 backdrop-blur-md rounded-[2.5rem] border border-slate-100/50 shadow-xl my-6 flex items-center justify-center transition-all"
+    :style="customBgStyle"
   >
     <!-- 1. Success Message Panel -->
     <RsvpSuccessMessage 
@@ -151,6 +152,13 @@ const telemetry = useTelemetry();
 
 const resolvedTier = computed(() => props.config?.tier || props.tierLevel);
 
+// El color por defecto del builder (#f8fafc) conserva el estilo cristal; solo se aplica si fue personalizado
+const DEFAULT_RSVP_BG = '#f8fafc';
+const customBgStyle = computed(() => {
+  const bg = props.config?.bgColor;
+  return bg && bg.toLowerCase() !== DEFAULT_RSVP_BG ? { backgroundColor: bg } : {};
+});
+
 const loading = ref(false);
 const submitted = ref(false);
 const form = ref({
@@ -188,7 +196,7 @@ const sendWhatsAppRSVP = () => {
   const text = `¡Hola! Quiero confirmar mi asistencia a tu evento.\n\nNombre: ${form.value.full_name}\nAsistencia: ${attendanceText}`;
   
   // Track telemetry metric for basic RSVP button click
-  telemetry.trackRsvpSubmit(props.slug).catch(() => {});
+  telemetry.trackRsvpWhatsappClick(props.slug).catch(() => {});
   
   // Open WhatsApp in a new tab
   window.open(`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(text)}`, '_blank');

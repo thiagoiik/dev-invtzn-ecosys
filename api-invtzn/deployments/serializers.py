@@ -82,6 +82,14 @@ class DeploymentSerializer(serializers.ModelSerializer):
             except Exception:
                 pass
 
+        # El tier del RSVP no puede superar al del producto contratado (solo el staff lo simula)
+        rsvp_cfg = value.get('rsvp')
+        if isinstance(rsvp_cfg, dict) and rsvp_cfg.get('tier'):
+            ranks = {'BASIC': 0, 'STANDARD': 1, 'PREMIUM': 2}
+            product_tier = deployment.product.tier_level if deployment.product else 'BASIC'
+            if ranks.get(rsvp_cfg['tier'], 0) > ranks.get(product_tier, 0):
+                value['rsvp'] = {**rsvp_cfg, 'tier': product_tier}
+
         try:
             allowed = deployment.allowed_features
             blocks = value.get('blocks', [])

@@ -446,6 +446,22 @@
           
           <!-- TAB RSVP -->
           <div v-if="activeTab === 'rsvp'" class="tab-content fade-in">
+            <!-- Interruptor general del RSVP -->
+            <div class="flex items-center justify-between bg-slate-900/60 p-4 rounded-xl border border-slate-800 mb-4">
+              <div>
+                <h4 class="font-bold text-sm text-slate-200">Activar confirmación de asistencia</h4>
+                <p class="text-[10px] text-slate-400">
+                  {{ localConfig.has_rsvp ? 'Tus invitados verán el formulario de RSVP.' : 'El formulario está oculto y no se aceptan nuevas respuestas. Las ya recibidas se conservan.' }}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                v-model="localConfig.has_rsvp"
+                class="toggle toggle-primary toggle-sm"
+              />
+            </div>
+
+            <div :class="{ 'opacity-40 pointer-events-none select-none': !localConfig.has_rsvp }">
             <!-- Simular Nivel RSVP (Sólo Admin/Diseñador) -->
             <div v-if="isAdminOrDesigner" class="form-group mb-4">
               <label class="block text-xs font-black text-amber-600 uppercase tracking-widest pl-1 mb-2">Nivel RSVP</label>
@@ -520,6 +536,9 @@
               <label>WhatsApp de Confirmación</label>
               <input v-model="localConfig.rsvp.whatsappPhone" type="tel" placeholder="Ej. +5215512345678" />
               <p class="text-[10px] text-slate-400 mt-1">Los invitados del plan básico enviarán confirmaciones directas a este número de WhatsApp.</p>
+              <p v-if="localConfig.has_rsvp && !localConfig.rsvp.whatsappPhone" class="text-[10px] text-amber-500 font-bold mt-1">
+                ⚠️ Sin número de WhatsApp, tus invitados no podrán confirmar. Agrégalo o desactiva el RSVP.
+              </p>
             </div>
 
             <!-- Tarjeta de Estatus de Plan y Upgrade (Coherente y Oscura) -->
@@ -539,6 +558,7 @@
               <button @click="showUpgradeModal = true" class="upgrade-btn w-full">
                 🔓 Desbloquear RSVP {{ productTier === 'BASIC' ? 'Standard / Premium' : 'Premium' }}
               </button>
+            </div>
             </div>
           </div>
 
@@ -1337,7 +1357,7 @@
                   <span class="font-bold text-sm">{{ block.name }}</span>
                 </div>
                 <div class="flex items-center gap-2">
-                  <span v-if="block.configKey && !allowedFeatures[block.id === 'timer' ? 'countdown_timer' : block.id]" class="text-[8px] font-black uppercase tracking-wider bg-warning/20 text-warning px-1.5 py-0.5 rounded">PRO</span>
+                  <span v-if="block.configKey && block.id !== 'rsvp' && !allowedFeatures[block.id === 'timer' ? 'countdown_timer' : block.id]" class="text-[8px] font-black uppercase tracking-wider bg-warning/20 text-warning px-1.5 py-0.5 rounded">PRO</span>
                   <!-- Botón de eliminar para bloques dinámicos -->
                   <button 
                     v-if="!block.locked && (block.id.startsWith('protocol_words_') || block.id.startsWith('invitation_text_'))" 
@@ -2276,7 +2296,9 @@ const copyInvitationLink = () => {
 
 const whatsappShareUrl = computed(() => {
   const url = `${window.location.origin}/i/${deploymentSlug.value}`;
-  const text = `¡Hola! Queremos invitarte a nuestro evento. Mira todos los detalles y confirma tu asistencia aquí: ${url}`;
+  const text = localConfig.value.has_rsvp === false
+    ? `¡Hola! Queremos invitarte a nuestro evento. Mira todos los detalles aquí: ${url}`
+    : `¡Hola! Queremos invitarte a nuestro evento. Mira todos los detalles y confirma tu asistencia aquí: ${url}`;
   return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
 });
 
@@ -2284,7 +2306,7 @@ const defaultBlocks = [
   { id: 'cover', type: 'CoverBlock', name: '🌅 Portada del Evento', visible: true, locked: true },
   { id: 'timer', type: 'CountdownTimer', name: '🕰️ Cuenta Regresiva', visible: false, configKey: 'has_timer' },
   { id: 'location', type: 'LocationBlock', name: '📍 Ubicación del Evento', visible: false, configKey: 'has_location' },
-  { id: 'rsvp', type: 'RsvpFormBlock', name: '✉️ Confirmación RSVP', visible: true, locked: true },
+  { id: 'rsvp', type: 'RsvpFormBlock', name: '✉️ Confirmación RSVP', visible: true, locked: true, configKey: 'has_rsvp' },
   { id: 'dress_code', type: 'DressCodeBlock', name: '👗 Código de Vestimenta', visible: false, configKey: 'has_dress_code' },
   { id: 'timeline', type: 'TimelineBlock', name: '📅 Cronograma / Itinerario', visible: false, configKey: 'has_timeline' },
   { id: 'gift_table', type: 'GiftTableBlock', name: '🎁 Mesa de Regalos', visible: false, configKey: 'has_gift_table' },
@@ -2346,6 +2368,7 @@ const localConfig = ref({
     whatsappPhone: '',
     tier: 'BASIC'
   },
+  has_rsvp: true,
   has_location: false,
   location: {
     title: 'Ubicación del Evento',
@@ -2526,6 +2549,7 @@ onMounted(async () => {
         localConfig.value.has_photo_carousel = custom.has_photo_carousel ?? false;
         localConfig.value.has_location = custom.has_location ?? false;
         localConfig.value.has_dress_code = custom.has_dress_code ?? !!(custom.dressCode?.type);
+        localConfig.value.has_rsvp = custom.has_rsvp ?? !custom.hide_rsvp;
         localConfig.value.audioUrl = custom.audioUrl ?? '';
         localConfig.value.og_title = custom.og_title ?? '';
         localConfig.value.og_description = custom.og_description ?? '';
@@ -2537,7 +2561,9 @@ onMounted(async () => {
         if (Array.isArray(custom.blocks)) {
           const loadedBlocks = custom.blocks.map(b => {
             const db = defaultBlocks.find(d => d.id === b.id);
-            return { ...db, ...b };
+            const merged = { ...db, ...b };
+            if (merged.id === 'rsvp') merged.visible = localConfig.value.has_rsvp;
+            return merged;
           }).filter(b => b.id);
           
           // Asegurar que cualquier block nuevo por defecto (ej: location) esté presente en localConfig
@@ -2552,6 +2578,7 @@ onMounted(async () => {
             if (db.id === 'photo_carousel') visible = custom.has_photo_carousel ?? false;
             if (db.id === 'location') visible = custom.has_location ?? false;
             if (db.id === 'dress_code') visible = custom.has_dress_code ?? !!(custom.dressCode?.type);
+            if (db.id === 'rsvp') visible = localConfig.value.has_rsvp;
             return { ...db, visible };
           });
         }
@@ -3096,7 +3123,7 @@ const selectContentTexture = (texture) => {
 };
 
 const toggleBlockVisibility = (block) => {
-  if (block.locked) return;
+  if (block.locked && block.id !== 'rsvp') return;
 
   const configKey = block.configKey;
   const isNowVisible = localConfig.value[configKey];
@@ -3143,6 +3170,12 @@ const syncDressCodeVisibility = () => {
   const b = localConfig.value.blocks?.find(x => x.id === 'dress_code');
   if (b) b.visible = localConfig.value.has_dress_code;
 };
+
+// Interruptor RSVP: mantiene el bloque sincronizado con has_rsvp (vía tab o lista de bloques)
+watch(() => localConfig.value.has_rsvp, (val) => {
+  const b = localConfig.value.blocks?.find(x => x.id === 'rsvp');
+  if (b && b.visible !== val) b.visible = val;
+});
 
 // Cuentas Bancarias
 const addBankAccount = () => {

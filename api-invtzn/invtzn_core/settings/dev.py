@@ -33,6 +33,10 @@ if 'test' in sys.argv or 'pytest' in sys.modules:
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'test_db.sqlite3',
     }
+    DATABASES['telemetry_db'] = {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': BASE_DIR / 'test_telemetry_db.sqlite3',
+    }
     CELERY_TASK_ALWAYS_EAGER = True
 
 

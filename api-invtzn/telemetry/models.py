@@ -4,6 +4,7 @@ from deployments.models import Deployment
 class DeploymentMetric(models.Model):
     class MetricType(models.TextChoices):
         VISIT = 'VISIT', 'Visita'
+        RSVP_WHATSAPP_CLICK = 'RSVP_WHATSAPP_CLICK', 'Clic a WhatsApp (RSVP básico)'
         RSVP_SUBMIT = 'RSVP_SUBMIT', 'Confirmación de Asistencia'
 
     deployment = models.ForeignKey(Deployment, on_delete=models.CASCADE, related_name='metrics', db_constraint=False)
