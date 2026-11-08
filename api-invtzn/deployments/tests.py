@@ -8,7 +8,7 @@ from profiles.models import UserProfile
 
 User = get_user_model()
 
-@pytest.mark.django_db
+@pytest.mark.django_db(databases=['default', 'telemetry_db'])
 class TestDeployments:
     def setup_method(self):
         self.client = APIClient()
@@ -666,3 +666,133 @@ class TestDeployments:
 
 
 
+
+
+@pytest.mark.django_db(databases=['default', 'telemetry_db'])
+class TestPublicRsvp:
+    def setup_method(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.client = APIClient()
+        self.product = Product.objects.create(name='RSVP Product', base_price=10.00, product_type='DIGITAL', tier_level='PREMIUM')
+
+    def _dep(self, slug='rsvp-dep', custom_data=None):
+        return Deployment.objects.create(user=1, product=self.product, slug=slug, custom_data=custom_data or {})
+
+    def _post(self, slug, payload):
+        return self.client.post(f'/api/v1/deployments/slug/{slug}/rsvp/', payload, format='json')
+
+    def test_rsvp_enabled_by_default_when_key_missing(self):
+        dep = self._dep()
+        assert dep.rsvp_enabled is True
+        r = self._post(dep.slug, {'full_name': 'Ana', 'attending': True})
+        assert r.status_code == 200
+        assert dep.guests.count() == 1
+
+    def test_rsvp_disabled_returns_403_and_saves_nothing(self):
+        dep = self._dep(custom_data={'has_rsvp': False})
+        r = self._post(dep.slug, {'full_name': 'Ana', 'attending': True})
+        assert r.status_code == 403
+        assert r.data['error'] == 'rsvp_disabled'
+        assert dep.guests.count() == 0
+
+    def test_legacy_hide_rsvp_also_disables(self):
+        dep = self._dep(custom_data={'hide_rsvp': True})
+        assert self._post(dep.slug, {'full_name': 'Ana'}).status_code == 403
+
+    def test_existing_guests_preserved_after_disable(self):
+        dep = self._dep()
+        self._post(dep.slug, {'full_name': 'Ana', 'attending': True})
+        dep.custom_data = {'has_rsvp': False}
+        dep.save()
+        assert dep.guests.count() == 1
+        assert self._post(dep.slug, {'full_name': 'Luis'}).status_code == 403
+        assert dep.guests.count() == 1
+
+    def test_invalid_companions_and_long_name_return_400(self):
+        dep = self._dep()
+        assert self._post(dep.slug, {'full_name': 'Ana', 'companions_count': 'abc'}).status_code == 400
+        assert self._post(dep.slug, {'full_name': 'Ana', 'companions_count': 99}).status_code == 400
+        assert self._post(dep.slug, {'full_name': 'x' * 151}).status_code == 400
+        assert self._post(dep.slug, {}).status_code == 400
+        assert dep.guests.count() == 0
+
+    def test_basic_tier_ignores_premium_fields(self):
+        basic = Product.objects.create(name='Basic', base_price=1, product_type='DIGITAL', tier_level='BASIC')
+        dep = Deployment.objects.create(user=1, product=basic, slug='basic-dep')
+        r = self._post(dep.slug, {'full_name': 'Ana', 'companions_count': 3, 'menu_selection': 'Menú X', 'dietary_notes': 'n'})
+        assert r.status_code == 200
+        g = dep.guests.get()
+        assert g.companions_count == 0 and g.menu_selection == '' and g.dietary_notes == ''
+
+    def test_premium_tier_stores_all_fields(self):
+        dep = self._dep()
+        self._post(dep.slug, {'full_name': 'Ana', 'attending': True, 'companions_count': 2, 'menu_selection': 'Vegetariano', 'dietary_notes': 'nueces'})
+        g = dep.guests.get()
+        assert (g.companions_count, g.menu_selection, g.dietary_notes) == (2, 'Vegetariano', 'nueces')
+
+    def test_honeypot_discards_silently(self):
+        dep = self._dep()
+        r = self._post(dep.slug, {'full_name': 'Bot', 'website': 'http://spam'})
+        assert r.status_code == 200
+        assert dep.guests.count() == 0
+
+    def test_not_attending_string_is_parsed(self):
+        dep = self._dep()
+        self._post(dep.slug, {'full_name': 'Ana', 'attending': 'no', 'companions_count': 2})
+        g = dep.guests.get()
+        assert g.attending is False and g.companions_count == 0
+
+    def test_throttle_limits_requests(self):
+        dep = self._dep()
+        codes = [self._post(dep.slug, {'full_name': f'G{i}'}).status_code for i in range(25)]
+        assert codes.count(429) >= 1
+
+    def test_draft_deployment_marks_guest_as_test_and_live_does_not(self):
+        draft_dep = Deployment.objects.create(
+            user=1, product=self.product, slug='draft-rsvp', status=Deployment.StatusChoices.DRAFT
+        )
+        live_dep = Deployment.objects.create(
+            user=1, product=self.product, slug='live-rsvp', status=Deployment.StatusChoices.LIVE
+        )
+        self._post(draft_dep.slug, {'full_name': 'Tester'})
+        self._post(live_dep.slug, {'full_name': 'Invitado Real'})
+        assert draft_dep.guests.get().is_test is True
+        assert live_dep.guests.get().is_test is False
+
+    def test_client_cannot_escalate_rsvp_tier_above_product(self):
+        client_user = User.objects.create_user(username='basic_client', password='password123')
+        UserProfile.objects.create(remote_auth_id=client_user.id, custom_role=UserProfile.Role.CLIENT)
+        basic_prod = Product.objects.create(name='Basic Plan', base_price=1, product_type='DIGITAL', tier_level='BASIC')
+        dep = Deployment.objects.create(user=client_user.id, product=basic_prod, slug='basic-tier-lock')
+
+        self.client.force_authenticate(user=client_user)
+        r = self.client.patch(
+            f'/api/v1/deployments/{dep.id}/',
+            {'custom_data': {'rsvp': {'tier': 'PREMIUM', 'title': 'Mi Evento'}}},
+            format='json'
+        )
+        assert r.status_code == 200
+        dep.refresh_from_db()
+        assert dep.custom_data['rsvp']['tier'] == 'BASIC'
+
+    def test_whatsapp_click_metric_separated_from_rsvp_rate_and_rsvp_enabled_flag(self):
+        from telemetry.models import DeploymentMetric
+        owner = User.objects.create_user(username='metrics_owner', password='password123')
+        UserProfile.objects.create(remote_auth_id=owner.id, custom_role=UserProfile.Role.CLIENT)
+        dep = Deployment.objects.create(
+            user=owner.id, product=self.product, slug='metrics-wa-slug', custom_data={'has_rsvp': False}
+        )
+        DeploymentMetric.objects.create(deployment=dep, metric_type='VISIT')
+        DeploymentMetric.objects.create(deployment=dep, metric_type='VISIT')
+        DeploymentMetric.objects.create(deployment=dep, metric_type='RSVP_WHATSAPP_CLICK')
+        DeploymentMetric.objects.create(deployment=dep, metric_type='RSVP_SUBMIT')
+
+        self.client.force_authenticate(user=owner)
+        res = self.client.get(f'/api/v1/deployments/{dep.id}/metrics/')
+        assert res.status_code == 200
+        assert res.data['rsvp_enabled'] is False
+        assert res.data['summary']['total_visits'] == 2
+        assert res.data['summary']['total_rsvps'] == 1
+        assert res.data['summary']['total_whatsapp_clicks'] == 1
+        assert res.data['summary']['rsvp_rate'] == 50.0

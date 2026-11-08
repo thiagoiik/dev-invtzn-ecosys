@@ -21,8 +21,18 @@ export function useTelemetry() {
     }
   };
 
+  const trackRsvpWhatsappClick = async (slug) => {
+    try {
+      // En el RSVP basico el invitado solo abre WhatsApp: no es una confirmacion registrada
+      await engineService.submitMetric(slug, 'RSVP_WHATSAPP_CLICK');
+    } catch (err) {
+      console.warn('Telemetry: Fail tracking WhatsApp click silently.', err);
+    }
+  };
+
   return {
     trackVisit,
-    trackRsvpSubmit
+    trackRsvpSubmit,
+    trackRsvpWhatsappClick
   };
 }

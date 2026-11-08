@@ -64,6 +64,12 @@ class Deployment(models.Model):
         return f"{self.slug or 'Draft'} - User {self.user} ({self.status})"
 
     @property
+    def rsvp_enabled(self):
+        """Interruptor del RSVP. Ausente en custom_data equivale a activado."""
+        data = self.custom_data if isinstance(self.custom_data, dict) else {}
+        return bool(data.get('has_rsvp', True)) and not data.get('hide_rsvp', False)
+
+    @property
     def allowed_features(self):
         # Características mínimas por defecto (Básica)
         features = {
@@ -150,6 +156,7 @@ class Guest(models.Model):
     companions_count = models.IntegerField(default=0, help_text="Número de acompañantes extra")
     menu_selection = models.CharField(max_length=100, blank=True, null=True, help_text="Menú seleccionado por el invitado")
     dietary_notes = models.TextField(blank=True, null=True, help_text="Alergias o notas de comida")
+    is_test = models.BooleanField(default=False, help_text="Respuesta enviada desde un diseño en borrador (prueba del organizador)")
     
     status = models.CharField(max_length=20, choices=StatusChoices.choices, default=StatusChoices.PENDING)
     

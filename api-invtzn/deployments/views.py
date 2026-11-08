@@ -7,6 +7,7 @@ from .models import Deployment
 from telemetry.models import SystemLog
 from telemetry.services import record_activity
 from .serializers import DeploymentSerializer, SystemLogSerializer
+from .rsvp import RsvpSubmitSerializer, RsvpSubmitThrottle, effective_rsvp_tier
 
 class DeploymentViewSet(viewsets.ModelViewSet):
     serializer_class = DeploymentSerializer
@@ -95,33 +96,40 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             'user_id': deployment.user
         })
 
-    @action(detail=False, methods=['post'], permission_classes=[AllowAny], url_path='slug/(?P<slug>[^/.]+)/rsvp')
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny], throttle_classes=[RsvpSubmitThrottle], url_path='slug/(?P<slug>[^/.]+)/rsvp')
     def public_rsvp_by_slug(self, request, slug=None):
         deployment = get_object_or_404(Deployment, slug=slug)
-        
-        full_name = request.data.get('full_name')
-        attending = request.data.get('attending')
-        
-        if not full_name:
-            return Response({'error': 'El nombre completo es requerido'}, status=400)
-            
-        # Convert attending to boolean if it's a string
-        is_attending = True
-        if str(attending).lower() in ['false', 'no', '0']:
-            is_attending = False
 
-        companions_count = int(request.data.get('companions_count', 0))
-        menu_selection = request.data.get('menu_selection', '')
-        dietary_notes = request.data.get('dietary_notes', '')
+        # Interruptor: si el organizador desactivó el RSVP, el API también lo rechaza
+        if not deployment.rsvp_enabled:
+            return Response({'error': 'rsvp_disabled', 'detail': 'El registro de asistencia está desactivado.'}, status=403)
+
+        serializer = RsvpSubmitSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({'error': 'Datos inválidos', 'details': serializer.errors}, status=400)
+        data = serializer.validated_data
+
+        # Honeypot: respondemos éxito sin guardar para no dar pistas al bot
+        if data.get('website'):
+            return Response({'success': 'Confirmación recibida'})
+
+        # Los campos solo se aceptan según el tier efectivo del RSVP
+        tier = effective_rsvp_tier(deployment)
+        is_attending = data['attending']
+        companions_count = data['companions_count'] if (is_attending and tier in ('STANDARD', 'PREMIUM')) else 0
+        premium_fields = is_attending and tier == 'PREMIUM'
+        menu_selection = data['menu_selection'] if premium_fields else ''
+        dietary_notes = data['dietary_notes'] if premium_fields else ''
 
         from .models import Guest
         guest = Guest.objects.create(
             deployment=deployment,
-            full_name=full_name,
+            full_name=data['full_name'],
             attending=is_attending,
             companions_count=companions_count,
             menu_selection=menu_selection,
-            dietary_notes=dietary_notes
+            dietary_notes=dietary_notes,
+            is_test=(deployment.status == Deployment.StatusChoices.DRAFT)
         )
         
         return Response({'success': 'Confirmación recibida', 'guest_id': guest.id})
@@ -130,6 +138,10 @@ class DeploymentViewSet(viewsets.ModelViewSet):
     def public_metric_by_slug(self, request, slug=None):
         deployment = get_object_or_404(Deployment, slug=slug)
         metric_type = request.data.get('metric_type', 'VISIT')
+
+        from telemetry.models import DeploymentMetric
+        if metric_type not in DeploymentMetric.MetricType.values:
+            return Response({'error': 'metric_type inválido'}, status=400)
         
         # Parse client IP
         x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
@@ -286,6 +298,7 @@ class DeploymentViewSet(viewsets.ModelViewSet):
         # Aggregate data
         total_visits = metrics.filter(metric_type='VISIT').count()
         total_rsvps = metrics.filter(metric_type='RSVP_SUBMIT').count()
+        total_whatsapp_clicks = metrics.filter(metric_type='RSVP_WHATSAPP_CLICK').count()
         unique_visits = metrics.filter(metric_type='VISIT').values('ip_address', 'user_agent').distinct().count()
         
         # Group by country/city
@@ -350,11 +363,13 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             date_str = item['date'].strftime('%Y-%m-%d')
             m_type = item['metric_type']
             if date_str not in daily_data:
-                daily_data[date_str] = {'date': date_str, 'visits': 0, 'rsvps': 0}
+                daily_data[date_str] = {'date': date_str, 'visits': 0, 'rsvps': 0, 'whatsapp_clicks': 0}
             if m_type == 'VISIT':
                 daily_data[date_str]['visits'] = item['count']
             elif m_type == 'RSVP_SUBMIT':
                 daily_data[date_str]['rsvps'] = item['count']
+            elif m_type == 'RSVP_WHATSAPP_CLICK':
+                daily_data[date_str]['whatsapp_clicks'] = item['count']
                 
         # Recent details log (latest 50, mask IP)
         recent_list = []
@@ -382,9 +397,11 @@ class DeploymentViewSet(viewsets.ModelViewSet):
         return Response({
             'deployment_id': deployment.id,
             'slug': deployment.slug,
+            'rsvp_enabled': deployment.rsvp_enabled,
             'summary': {
                 'total_visits': total_visits,
                 'total_rsvps': total_rsvps,
+                'total_whatsapp_clicks': total_whatsapp_clicks,
                 'unique_visits': unique_visits,
                 'rsvp_rate': round((total_rsvps / total_visits) * 100, 1) if total_visits > 0 else 0.0
             },
@@ -420,7 +437,7 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             'attending': guest.attending,
             'companions_count': guest.companions_count,
             'menu_selection': guest.menu_selection or '',
-            'dietary_notes': guest.dietary_notes or '',
+            'dietary_notes': guest.dietary_notes or '', 'is_test': guest.is_test,
             'created_at': guest.created_at.strftime('%Y-%m-%d %H:%M:%S')
         } for guest in guests]
         

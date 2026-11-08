@@ -48,7 +48,7 @@ describe('LocationBlock.vue', () => {
     expect(iframe.exists()).toBe(true);
     
     const src = iframe.attributes('src');
-    expect(src).toContain('q=Sal%C3%B3n%20Las%20Nubes%20Av.%20Vista%20Hermosa%20456');
+    expect(src).toContain('q=Sal%C3%B3n%20Las%20Nubes%2C%20Av.%20Vista%20Hermosa%20456');
     expect(src).toContain('z=18');
     expect(src).toContain('output=embed');
   });

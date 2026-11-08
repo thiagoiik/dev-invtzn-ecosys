@@ -106,6 +106,12 @@
             >
               👥 Invitados y Asistencia
             </button>
+            <span
+              v-if="dep.custom_data?.has_rsvp === false || dep.custom_data?.hide_rsvp"
+              class="block text-center text-[10px] font-bold text-amber-600 mt-1"
+            >
+              RSVP desactivado: ya no recibe respuestas
+            </span>
           </div>
           
           <button @click="onDelete(dep.id)" class="btn btn-error btn-xs btn-ghost mt-4 w-full text-error/50 hover:text-error opacity-0 group-hover:opacity-100 transition-opacity">
@@ -260,6 +266,7 @@
                   <tr v-for="guest in filteredGuests" :key="guest.id" class="border-b border-slate-100 bg-white hover:bg-slate-50 transition-colors">
                     <td class="px-6 py-4 font-bold text-slate-800">
                       {{ guest.full_name }}
+                <span v-if="guest.is_test" class="ml-1 text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Prueba</span>
                       <span class="text-[10px] text-slate-400 block font-normal font-mono">{{ guest.created_at }}</span>
                     </td>
                     <td class="px-6 py-4">

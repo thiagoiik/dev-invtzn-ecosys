@@ -31,7 +31,10 @@
     <div v-else class="flex-1 overflow-y-auto p-6 space-y-8 bg-slate-50/30">
       
       <!-- Summary Grid -->
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div v-if="metricsData.rsvp_enabled === false" class="bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold rounded-xl px-4 py-2 mb-3">
+          El RSVP está desactivado en esta invitación: no recibe nuevas respuestas.
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <!-- Card 1: Total Visits -->
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
           <span class="text-[10px] text-slate-400 font-black uppercase tracking-wider mb-1">Visitas Totales</span>
@@ -48,7 +51,10 @@
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
           <span class="text-[10px] text-slate-400 font-black uppercase tracking-wider mb-1">RSVPs Recibidos</span>
           <span class="text-2xl font-black text-emerald-600">{{ metricsData.summary.total_rsvps }}</span>
-          <span class="text-[10px] text-slate-400 mt-auto font-medium">Asistencia confirmada</span>
+          <span class="text-[10px] text-slate-400 mt-auto font-medium">
+            Asistencia confirmada
+            <span v-if="metricsData.summary.total_whatsapp_clicks > 0" class="block">+{{ metricsData.summary.total_whatsapp_clicks }} clics a WhatsApp</span>
+          </span>
         </div>
         <!-- Card 4: RSVP Rate -->
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
