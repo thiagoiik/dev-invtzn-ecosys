@@ -17,9 +17,13 @@ vi.mock('vue-router', () => ({
 }));
 
 const mockToastError = vi.fn();
+const mockToastSuccess = vi.fn();
+const mockToastInfo = vi.fn();
 vi.mock('vue-toastification', () => ({
   useToast: () => ({
-    error: mockToastError
+    error: mockToastError,
+    success: mockToastSuccess,
+    info: mockToastInfo
   })
 }));
 
@@ -33,7 +37,9 @@ vi.mock('@/modules/auth/store/auth', () => ({
 vi.mock('../../services/builderService', () => ({
   builderService: {
     getDeployment: vi.fn(),
-    saveCustomData: vi.fn()
+    saveCustomData: vi.fn(),
+    uploadMedia: vi.fn(),
+    deleteMedia: vi.fn()
   }
 }));
 
@@ -192,5 +198,103 @@ describe('StudioView.vue', () => {
     // Debe existir la opción de doble clic
     const slugSpan = wrapper.find('span[title="Doble clic para cambiar slug"]');
     expect(slugSpan.exists()).toBe(true);
+  });
+
+  it('permite subir audio en plan STANDARD pero bloquea el recortador para PREMIUM', async () => {
+    mockUserRole = 'CLIENT';
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        slug: 'boda-standard',
+        status: 'DRAFT',
+        product_tier: 'STANDARD',
+        allowed_features: {
+          background_music: true,
+          custom_audio_url: true,
+          audio_trim: false
+        },
+        custom_data: {
+          has_music: true,
+          audioUrl: 'https://media.invitazyon.online/deployments/boda-standard/old.mp3',
+          music: {
+            has_music: true,
+            audioUrl: 'https://media.invitazyon.online/deployments/boda-standard/old.mp3',
+            audioTitle: 'old.mp3',
+            audioStartOffset: 0,
+            audioEndOffset: null
+          }
+        }
+      }
+    });
+    builderService.deleteMedia.mockResolvedValueOnce({ data: { success: true } });
+    builderService.uploadMedia.mockResolvedValueOnce({
+      data: {
+        url: 'https://media.invitazyon.online/deployments/boda-standard/new.mp3',
+        filename: 'vals.mp3'
+      }
+    });
+
+    const wrapper = mount(StudioView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapper.vm.$nextTick();
+
+    wrapper.vm.activeTab = 'music';
+    await wrapper.vm.$nextTick();
+
+    // En STANDARD se muestra el cargador y el bloqueo upsell de recorte
+    expect(wrapper.find('[data-testid="audio-file-input"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="audio-trim-premium-lock"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="premium-audio-trimmer-section"]').exists()).toBe(false);
+
+    // Reemplazar canción: debe borrar el audio anterior en R2 (sin /media/) y subir el nuevo
+    const fakeFile = new File(['ID3test'], 'vals.mp3', { type: 'audio/mpeg' });
+    await wrapper.vm.uploadBackgroundAudio({ target: { files: [fakeFile], value: '' } });
+
+    expect(builderService.deleteMedia).toHaveBeenCalledWith(
+      'test-id-123',
+      'https://media.invitazyon.online/deployments/boda-standard/old.mp3'
+    );
+    expect(builderService.uploadMedia).toHaveBeenCalledTimes(1);
+    expect(wrapper.vm.localConfig.audioUrl).toBe('https://media.invitazyon.online/deployments/boda-standard/new.mp3');
+    expect(wrapper.vm.localConfig.music.audioTitle).toBe('vals.mp3');
+    expect(wrapper.vm.localConfig.music.audioStartOffset).toBe(0);
+  });
+
+  it('habilita la herramienta de recorte AudioTrimmer en plan PREMIUM', async () => {
+    mockUserRole = 'CLIENT';
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        slug: 'boda-premium',
+        status: 'DRAFT',
+        product_tier: 'PREMIUM',
+        allowed_features: {
+          background_music: true,
+          custom_audio_url: true,
+          audio_trim: true
+        },
+        custom_data: {
+          has_music: true,
+          audioUrl: 'https://media.invitazyon.online/deployments/boda-premium/coro.mp3',
+          music: {
+            has_music: true,
+            audioUrl: 'https://media.invitazyon.online/deployments/boda-premium/coro.mp3',
+            audioTitle: 'coro.mp3',
+            audioDuration: 180,
+            audioStartOffset: 45,
+            audioEndOffset: 110
+          }
+        }
+      }
+    });
+
+    const wrapper = mount(StudioView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapper.vm.$nextTick();
+
+    wrapper.vm.activeTab = 'music';
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('[data-testid="premium-audio-trimmer-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="audio-trim-premium-lock"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="test-envelope-audio-btn"]').exists()).toBe(true);
   });
 });

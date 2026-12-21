@@ -17,8 +17,8 @@
     <template v-else>
       <!-- Background Music Audio player if configured -->
       <AudioPlayer 
-        v-if="customData.audioUrl || customData.has_music" 
-        :config="customData.music || { audioUrl: customData.audioUrl }" 
+        v-if="shouldRenderAudio" 
+        :config="resolvedMusicConfig" 
       />
 
       <!-- Sandbox Premium Overlay if Draft status and visitor is Owner -->
@@ -198,6 +198,23 @@ const componentMap = {
 
 // Interruptor RSVP: ausente equivale a activado; hide_rsvp se mantiene por compatibilidad
 const rsvpEnabled = computed(() => props.customData.has_rsvp !== false && !props.customData.hide_rsvp);
+
+const resolvedMusicConfig = computed(() => {
+  const musicObj = props.customData.music && typeof props.customData.music === 'object'
+    ? props.customData.music
+    : {};
+  const audioUrl = musicObj.audioUrl || props.customData.audioUrl || '';
+  return {
+    ...musicObj,
+    audioUrl,
+    has_music: props.customData.has_music ?? musicObj.has_music ?? Boolean(audioUrl)
+  };
+});
+
+const shouldRenderAudio = computed(() => {
+  if (props.customData.has_music === false) return false;
+  return Boolean(resolvedMusicConfig.value.audioUrl || props.customData.has_music);
+});
 
 const orderedBlocks = computed(() => {
   // Caso 1: Estructura moderna con ordenamiento dinámico

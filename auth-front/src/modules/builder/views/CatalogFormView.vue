@@ -203,18 +203,116 @@
           </div>
 
           <!-- SECTION 5: MUSIC (Música de Fondo) -->
-          <div v-if="localConfig.has_music" class="space-y-4">
-            <h3 class="text-sm font-black text-sky-400 uppercase tracking-widest border-b border-slate-700/50 pb-2">🎵 Música de Fondo</h3>
-            <div class="space-y-4">
-              <div class="form-group">
-                <label>URL del Archivo de Audio (MP3 Directo)</label>
-                <input 
-                  v-model="localConfig.audioUrl" 
-                  type="url" 
-                  placeholder="https://..." 
-                  @input="syncMusic"
+          <div v-if="localConfig.has_music || allowedFeatures.background_music" class="space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-700/50 pb-2">
+              <h3 class="text-sm font-black text-sky-400 uppercase tracking-widest">🎵 Música de Fondo</h3>
+              <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  v-model="localConfig.has_music"
+                  class="toggle toggle-xs toggle-info"
+                  @change="syncMusic"
                 />
-                <span class="text-[10px] text-slate-400">Introduce la dirección URL directa a un archivo de música público en formato .mp3.</span>
+                <span>{{ localConfig.has_music ? 'Activada' : 'Desactivada' }}</span>
+              </label>
+            </div>
+
+            <div v-if="localConfig.has_music" class="space-y-4">
+              <!-- Carga de archivo (Standard y Premium) -->
+              <div class="p-4 bg-slate-900/60 rounded-2xl border border-slate-700/50 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-amber-400">🎧 Subir canción desde tu dispositivo</span>
+                  <span class="text-[10px] font-mono text-slate-400">MP3 / M4A / AAC · Máx. 15 MB</span>
+                </div>
+
+                <label
+                  class="flex flex-col items-center justify-center gap-1.5 w-full py-4 px-3 rounded-xl border-2 border-dashed border-slate-700 hover:border-sky-400/60 bg-slate-950/60 transition-all cursor-pointer text-center"
+                  :class="{ 'opacity-60 pointer-events-none': isUploadingAudio }"
+                >
+                  <span v-if="isUploadingAudio" class="loading loading-spinner loading-sm text-sky-400"></span>
+                  <span v-else class="text-lg">⬆️</span>
+                  <span class="text-xs font-bold text-slate-200">
+                    {{ isUploadingAudio ? 'Subiendo archivo de audio...' : (localConfig.audioUrl ? 'Cambiar archivo de audio' : 'Seleccionar canción (.mp3 / .m4a)') }}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".mp3,.m4a,.aac,audio/mpeg,audio/mp4,audio/aac"
+                    class="hidden"
+                    data-testid="catalog-audio-file-input"
+                    :disabled="isUploadingAudio"
+                    @change="uploadBackgroundAudio"
+                  />
+                </label>
+
+                <div
+                  v-if="localConfig.audioUrl"
+                  class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2"
+                  data-testid="catalog-active-audio-card"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-bold text-white truncate">
+                        🎵 {{ localConfig.music?.audioTitle || 'Canción configurada' }}
+                      </p>
+                      <p class="text-[10px] text-slate-400 font-mono">
+                        {{ localConfig.music?.audioDuration ? `Duración: ${formatAudioTime(localConfig.music.audioDuration)}` : 'Se reproducirá al abrir el sobre' }}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-xs bg-rose-500/15 hover:bg-rose-500/30 border-rose-500/30 text-rose-300"
+                      data-testid="catalog-remove-audio-btn"
+                      @click="removeBackgroundAudio"
+                    >
+                      🗑️ Quitar
+                    </button>
+                  </div>
+                  <audio
+                    v-if="!allowedFeatures.audio_trim"
+                    :src="localConfig.audioUrl"
+                    controls
+                    preload="metadata"
+                    class="w-full h-8"
+                  ></audio>
+                </div>
+
+                <p class="text-[10px] text-slate-500">
+                  Al subir un archivo confirmas contar con los derechos o permiso de uso personal del audio.
+                </p>
+
+                <div class="form-group pt-1">
+                  <label>O pega una URL directa (MP3)</label>
+                  <input 
+                    v-model="localConfig.audioUrl" 
+                    type="url" 
+                    placeholder="https://..." 
+                    @input="syncMusic"
+                  />
+                </div>
+              </div>
+
+              <!-- Recorte visual exclusivo Plan Premium -->
+              <AudioTrimmer
+                v-if="allowedFeatures.audio_trim && localConfig.audioUrl && localConfig.music"
+                :audioUrl="localConfig.audioUrl"
+                :localFile="uploadedAudioFile"
+                v-model:startOffset="localConfig.music.audioStartOffset"
+                v-model:endOffset="localConfig.music.audioEndOffset"
+                v-model:duration="localConfig.music.audioDuration"
+                @change="saveStatus = 'unsaved'"
+              />
+
+              <div
+                v-else-if="!allowedFeatures.audio_trim"
+                class="rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-3 flex items-center justify-between gap-3"
+                data-testid="catalog-audio-trim-lock"
+              >
+                <p class="text-xs text-slate-300">
+                  ✂️ <strong>Recorte y punto de inicio personalizado:</strong> disponible en el <strong>Plan Premium</strong>. En tu plan actual la canción suena completa desde el inicio.
+                </p>
+                <span class="badge badge-sm bg-indigo-500/20 text-indigo-300 border-indigo-400/30 shrink-0 font-bold">
+                  PREMIUM 👑
+                </span>
               </div>
             </div>
           </div>
@@ -397,7 +495,10 @@ import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import BuilderLayout from '@/layouts/BuilderLayout.vue';
+import AudioTrimmer from '@/modules/builder/components/AudioTrimmer.vue';
 import { builderService } from '@/modules/builder/services/builderService';
+import { isDeploymentMediaUrl, formatAudioTime } from '@/modules/builder/utils/mediaUrl';
+import { useAuthStore } from '@/modules/auth/store/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -410,6 +511,20 @@ const showUpgradeModal = ref(false);
 
 const deploymentStatus = ref('DRAFT');
 const deploymentSlug = ref('');
+const isUploadingAudio = ref(false);
+const uploadedAudioFile = ref(null);
+const allowedFeatures = ref({
+  background_music: false,
+  custom_audio_url: false,
+  audio_trim: false
+});
+
+let authStore = null;
+try {
+  authStore = useAuthStore();
+} catch {
+  // Fail-safe en entornos de pruebas unitarias sin Pinia
+}
 
 const localConfig = ref({
   cover: {
@@ -446,7 +561,11 @@ const localConfig = ref({
   audioUrl: '',
   music: {
     audioUrl: '',
-    has_music: false
+    has_music: false,
+    audioTitle: '',
+    audioDuration: 0,
+    audioStartOffset: 0,
+    audioEndOffset: null
   },
   theme: {
     hue: 38,
@@ -489,6 +608,92 @@ const syncMusic = () => {
   }
   localConfig.value.music.has_music = localConfig.value.has_music;
   localConfig.value.music.audioUrl = localConfig.value.audioUrl;
+  uploadedAudioFile.value = null;
+  if (!localConfig.value.audioUrl) {
+    localConfig.value.music.audioTitle = '';
+    localConfig.value.music.audioDuration = 0;
+    localConfig.value.music.audioStartOffset = 0;
+    localConfig.value.music.audioEndOffset = null;
+  }
+  saveStatus.value = 'unsaved';
+};
+
+const ALLOWED_AUDIO_EXTS = ['mp3', 'm4a', 'aac'];
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const uploadBackgroundAudio = async (event) => {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+
+  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+  if (!ALLOWED_AUDIO_EXTS.includes(ext)) {
+    toast.error('Formato no compatible. Sube un archivo .mp3, .m4a o .aac.');
+    event.target.value = '';
+    return;
+  }
+  if (file.size > MAX_AUDIO_BYTES) {
+    toast.error('El archivo de audio supera el límite máximo de 15 MB.');
+    event.target.value = '';
+    return;
+  }
+
+  isUploadingAudio.value = true;
+  try {
+    const previousUrl = localConfig.value.audioUrl || localConfig.value.music?.audioUrl;
+    if (isDeploymentMediaUrl(previousUrl, deploymentSlug.value)) {
+      try {
+        await builderService.deleteMedia(deploymentId, previousUrl);
+      } catch (e) {}
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('media_type', 'audio');
+
+    const response = await builderService.uploadMedia(deploymentId, formData);
+    if (response.data && response.data.url) {
+      localConfig.value.has_music = true;
+      localConfig.value.audioUrl = response.data.url;
+      if (!localConfig.value.music) {
+        localConfig.value.music = {};
+      }
+      localConfig.value.music.has_music = true;
+      localConfig.value.music.audioUrl = response.data.url;
+      localConfig.value.music.audioTitle = response.data.filename || file.name;
+      localConfig.value.music.audioDuration = 0;
+      localConfig.value.music.audioStartOffset = 0;
+      localConfig.value.music.audioEndOffset = null;
+      uploadedAudioFile.value = file;
+      saveStatus.value = 'unsaved';
+      toast.success('¡Canción subida exitosamente!');
+    }
+  } catch (error) {
+    toast.error(error.response?.data?.error || 'No se pudo subir el archivo de audio.');
+  } finally {
+    isUploadingAudio.value = false;
+    if (event.target) event.target.value = '';
+  }
+};
+
+const removeBackgroundAudio = async () => {
+  const currentUrl = localConfig.value.audioUrl || localConfig.value.music?.audioUrl;
+  if (isDeploymentMediaUrl(currentUrl, deploymentSlug.value)) {
+    try {
+      await builderService.deleteMedia(deploymentId, currentUrl);
+    } catch (e) {}
+  }
+
+  localConfig.value.audioUrl = '';
+  uploadedAudioFile.value = null;
+  if (!localConfig.value.music) {
+    localConfig.value.music = {};
+  }
+  localConfig.value.music.audioUrl = '';
+  localConfig.value.music.audioTitle = '';
+  localConfig.value.music.audioDuration = 0;
+  localConfig.value.music.audioStartOffset = 0;
+  localConfig.value.music.audioEndOffset = null;
+  saveStatus.value = 'unsaved';
 };
 
 const addScheduleItem = () => {
@@ -516,6 +721,20 @@ const loadData = async () => {
     if (res.data) {
       deploymentStatus.value = res.data.status || 'DRAFT';
       deploymentSlug.value = res.data.slug || '';
+
+      const role = authStore?.role || null;
+      if (['ADMIN', 'DESIGNER'].includes(role)) {
+        allowedFeatures.value = {
+          background_music: true,
+          custom_audio_url: true,
+          audio_trim: true
+        };
+      } else if (res.data.allowed_features) {
+        allowedFeatures.value = {
+          ...allowedFeatures.value,
+          ...res.data.allowed_features
+        };
+      }
       
       const custom = res.data.custom_data;
       if (custom && Object.keys(custom).length > 0) {

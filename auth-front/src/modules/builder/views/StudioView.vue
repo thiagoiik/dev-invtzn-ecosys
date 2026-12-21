@@ -898,45 +898,152 @@
 
             <!-- Fields wrapper -->
             <div :class="{ 'opacity-40 pointer-events-none': !localConfig.has_music || !allowedFeatures.background_music }" class="space-y-4">
-              <div class="form-group">
-                <label>URL del Archivo de Audio (MP3)</label>
-                <div class="flex gap-2">
-                  <input 
-                    v-model="localConfig.audioUrl" 
-                    type="url" 
-                    placeholder="https://..." 
-                    class="flex-grow"
-                    :disabled="!localConfig.has_music || !allowedFeatures.background_music"
-                    @input="syncAudioUrl"
-                  />
-                  <button 
-                    v-if="false"
-                    type="button" 
-                    @click="isMusicGalleryOpen = true" 
-                    class="btn btn-sm btn-outline text-xs h-[42px] px-3 bg-white/5 border-white/10 text-amber-400 hover:bg-white/10 shrink-0"
-                    :disabled="!localConfig.has_music || !allowedFeatures.background_music"
-                  >
-                    ✨ Buscar Melodías
-                  </button>
+              <!-- Carga de Audio desde Dispositivo (Standard y Premium) -->
+              <div class="p-4 bg-slate-900/90 rounded-2xl border border-amber-400/25 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-extrabold uppercase tracking-wider text-amber-400 m-0">
+                    🎧 Archivo de Audio (.mp3 / .m4a)
+                  </label>
+                  <span class="text-[10px] font-mono text-slate-400">Máx. 15 MB</span>
                 </div>
-                <span class="help-text">Ingresa una URL directa o busca melodías libres de derechos.</span>
+
+                <label
+                  class="flex flex-col items-center justify-center gap-1.5 w-full py-4 px-3 rounded-xl border-2 border-dashed border-slate-700 hover:border-amber-400/60 bg-slate-950/60 hover:bg-slate-950 transition-all cursor-pointer text-center"
+                  :class="{ 'opacity-60 pointer-events-none': isUploadingAudio || !localConfig.has_music || !allowedFeatures.background_music }"
+                >
+                  <span v-if="isUploadingAudio" class="loading loading-spinner loading-sm text-amber-400"></span>
+                  <span v-else class="text-xl">⬆️</span>
+                  <span class="text-xs font-bold text-slate-200">
+                    {{ isUploadingAudio ? 'Subiendo canción a la nube...' : (localConfig.audioUrl ? 'Reemplazar canción desde tu dispositivo' : 'Subir canción desde tu dispositivo') }}
+                  </span>
+                  <span class="text-[10px] text-slate-400">Formatos compatibles en iOS y Android: MP3, M4A, AAC</span>
+                  <input
+                    type="file"
+                    accept=".mp3,.m4a,.aac,audio/mpeg,audio/mp4,audio/aac"
+                    class="hidden"
+                    data-testid="audio-file-input"
+                    :disabled="isUploadingAudio || !localConfig.has_music || !allowedFeatures.background_music"
+                    @change="uploadBackgroundAudio"
+                  />
+                </label>
+
+                <!-- Tarjeta de pista activa -->
+                <div
+                  v-if="localConfig.audioUrl"
+                  class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2.5"
+                  data-testid="active-audio-card"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-bold text-white truncate">
+                        🎵 {{ localConfig.music?.audioTitle || 'Canción configurada' }}
+                      </p>
+                      <p class="text-[10px] text-slate-400 font-mono truncate">
+                        {{ localConfig.music?.audioDuration ? `Duración: ${formatAudioTime(localConfig.music.audioDuration)}` : 'Audio listo para reproducir al abrir el sobre' }}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-xs bg-rose-500/15 hover:bg-rose-500/30 border-rose-500/30 text-rose-300"
+                      data-testid="remove-audio-btn"
+                      @click="removeBackgroundAudio"
+                    >
+                      🗑️ Quitar
+                    </button>
+                  </div>
+
+                  <!-- Reproductor simple para plan Standard (sin recorte) -->
+                  <audio
+                    v-if="!allowedFeatures.audio_trim"
+                    :src="localConfig.audioUrl"
+                    controls
+                    preload="metadata"
+                    class="w-full h-8"
+                  ></audio>
+                </div>
+
+                <p class="text-[10px] text-slate-500 leading-relaxed">
+                  Al subir un archivo confirmas que cuentas con el permiso o uso personal del audio para tu evento.
+                </p>
+
+                <!-- Opción secundaria: URL directa -->
+                <div class="pt-1 border-t border-slate-800/80">
+                  <button
+                    type="button"
+                    class="text-[11px] font-bold text-slate-400 hover:text-amber-400 transition-colors flex items-center gap-1"
+                    @click="showAudioUrlInput = !showAudioUrlInput"
+                  >
+                    <span>{{ showAudioUrlInput ? '▾' : '▸' }}</span>
+                    <span>¿Prefieres pegar una URL directa (MP3)?</span>
+                  </button>
+
+                  <div v-if="showAudioUrlInput" class="form-group mt-2.5 mb-0">
+                    <div class="flex gap-2">
+                      <input 
+                        v-model="localConfig.audioUrl" 
+                        type="url" 
+                        placeholder="https://..." 
+                        class="flex-grow"
+                        :disabled="!localConfig.has_music || !allowedFeatures.background_music"
+                        @input="syncAudioUrl"
+                      />
+                      <button 
+                        v-if="false"
+                        type="button" 
+                        @click="isMusicGalleryOpen = true" 
+                        class="btn btn-sm btn-outline text-xs h-[42px] px-3 bg-white/5 border-white/10 text-amber-400 hover:bg-white/10 shrink-0"
+                        :disabled="!localConfig.has_music || !allowedFeatures.background_music"
+                      >
+                        ✨ Buscar Melodías
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <!-- Punto de Inicio (Offset) -->
-              <div class="form-group" v-if="localConfig.music">
-                <label class="flex justify-between">
-                  <span>Segundo de Inicio (Trim)</span>
-                  <span class="font-bold font-mono">{{ (localConfig.music.audioStartOffset !== undefined && localConfig.music.audioStartOffset !== null) ? localConfig.music.audioStartOffset : 0 }}s</span>
-                </label>
-                <input 
-                  type="range" 
-                  min="0" 
-                  max="180" 
-                  v-model.number="localConfig.music.audioStartOffset" 
+              <!-- Herramienta de Recorte y Punto de Inicio (Exclusivo Premium) -->
+              <div v-if="allowedFeatures.audio_trim && localConfig.audioUrl && localConfig.music" class="space-y-2.5" data-testid="premium-audio-trimmer-section">
+                <AudioTrimmer
+                  :audioUrl="localConfig.audioUrl"
+                  :localFile="uploadedAudioFile"
+                  v-model:startOffset="localConfig.music.audioStartOffset"
+                  v-model:endOffset="localConfig.music.audioEndOffset"
+                  v-model:duration="localConfig.music.audioDuration"
                   :disabled="!localConfig.has_music || !allowedFeatures.background_music"
-                  class="hue-range"
                 />
-                <span class="help-text text-xs text-slate-400 mt-1 block">Desplaza el deslizador para elegir en qué segundo exacto empezará a sonar la melodía al abrir la invitación (ej: el coro).</span>
+                <button
+                  type="button"
+                  class="btn btn-sm w-full bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 rounded-xl font-bold text-xs"
+                  data-testid="test-envelope-audio-btn"
+                  @click="testAudioWithEnvelope"
+                >
+                  ✉️ Probar arranque con la animación del sobre
+                </button>
+              </div>
+
+              <!-- Bloqueo Upsell de Recorte para Plan Standard -->
+              <div
+                v-else-if="!allowedFeatures.audio_trim"
+                class="rounded-2xl border border-indigo-500/30 bg-indigo-950/30 p-4 space-y-2.5"
+                data-testid="audio-trim-premium-lock"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold text-white flex items-center gap-1.5">
+                    <span>✂️</span>
+                    <span>Recorte y Punto de Inicio Exacto</span>
+                  </span>
+                  <span class="badge-lock">PREMIUM 👑</span>
+                </div>
+                <p class="text-[11px] text-slate-300 leading-relaxed">
+                  Tu plan Standard reproduce la canción completa desde el inicio. Sube a <strong>Premium</strong> para recortar el audio y hacer que comience justo en el coro cuando abran el sobre.
+                </p>
+                <button
+                  type="button"
+                  class="upgrade-btn w-full"
+                  @click="showUpgradeModal = true"
+                >
+                  🔓 Desbloquear Recorte con Pase Premium
+                </button>
               </div>
             </div>
           </div>
@@ -2183,6 +2290,9 @@ import EnvelopeWrapper from '@/modules/engine/components/EnvelopeWrapper.vue';
 import UpgradeModal from '@/modules/builder/components/UpgradeModal.vue';
 import GraphicsGalleryModal from '@/modules/builder/components/GraphicsGalleryModal.vue';
 import MusicGalleryModal from '@/modules/builder/components/MusicGalleryModal.vue';
+import AudioTrimmer from '@/modules/builder/components/AudioTrimmer.vue';
+import { isDeploymentMediaUrl, formatAudioTime } from '@/modules/builder/utils/mediaUrl';
+import { useInvitationLifecycle } from '@/modules/engine/composables/useInvitationLifecycle';
 import { COLOR_PALETTES, CONTENT_TEXTURES } from '@/modules/builder/constants/palettes';
 
 // Variables de estado adicionales v0.8.4
@@ -2272,12 +2382,29 @@ const handleSelectFrame = (url) => {
 };
 
 const isMusicGalleryOpen = ref(false);
+const isUploadingAudio = ref(false);
+const uploadedAudioFile = ref(null);
+const showAudioUrlInput = ref(false);
+const audioLifecycle = useInvitationLifecycle();
+
 const handleSelectAudio = (url) => {
   localConfig.value.audioUrl = url;
+  uploadedAudioFile.value = null;
   syncAudioUrl();
   if (localConfig.value.music) {
     localConfig.value.music.audioStartOffset = 0;
+    localConfig.value.music.audioEndOffset = null;
+    localConfig.value.music.audioDuration = 0;
   }
+};
+
+const testAudioWithEnvelope = () => {
+  audioLifecycle.reset();
+  if (!localConfig.value.envelope_type && !localConfig.value.envelope) {
+    toast.info('Selecciona un sobre para probar cómo arranca la música al abrirlo.');
+  }
+  activeTab.value = 'envelope';
+  showMobilePreview.value = true;
 };
 
 const handleTierSelection = (productId) => {
@@ -2316,6 +2443,7 @@ const defaultBlocks = [
 const allowedFeatures = ref({
   background_music: false,
   custom_audio_url: false,
+  audio_trim: false,
   countdown_timer: false,
   timeline: false,
   custom_theme: false,
@@ -2403,7 +2531,10 @@ const localConfig = ref({
   music: {
     audioUrl: '',
     has_music: false,
-    audioStartOffset: 0
+    audioTitle: '',
+    audioDuration: 0,
+    audioStartOffset: 0,
+    audioEndOffset: null
   },
   theme: {
     hue: 38,
@@ -2473,6 +2604,7 @@ onMounted(async () => {
         allowedFeatures.value = {
           background_music: true,
           custom_audio_url: true,
+          audio_trim: true,
           countdown_timer: true,
           timeline: true,
           custom_theme: true,
@@ -2867,6 +2999,99 @@ const syncAudioUrl = () => {
     localConfig.value.music = {};
   }
   localConfig.value.music.audioUrl = localConfig.value.audioUrl;
+  localConfig.value.music.has_music = localConfig.value.has_music;
+  uploadedAudioFile.value = null;
+  if (!localConfig.value.audioUrl) {
+    localConfig.value.music.audioTitle = '';
+    localConfig.value.music.audioDuration = 0;
+    localConfig.value.music.audioStartOffset = 0;
+    localConfig.value.music.audioEndOffset = null;
+  }
+};
+
+const ALLOWED_AUDIO_EXTS = ['mp3', 'm4a', 'aac'];
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const uploadBackgroundAudio = async (event) => {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+
+  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+  if (!ALLOWED_AUDIO_EXTS.includes(ext)) {
+    toast.error('Formato no compatible. Sube un archivo .mp3, .m4a o .aac para asegurar reproducción en iOS y Android.');
+    event.target.value = '';
+    return;
+  }
+
+  if (file.size > MAX_AUDIO_BYTES) {
+    toast.error('El archivo de audio supera el límite máximo de 15 MB.');
+    event.target.value = '';
+    return;
+  }
+
+  isUploadingAudio.value = true;
+  try {
+    const previousUrl = localConfig.value.audioUrl || localConfig.value.music?.audioUrl;
+    if (isDeploymentMediaUrl(previousUrl, deploymentSlug.value)) {
+      try {
+        await builderService.deleteMedia(deploymentId, previousUrl);
+      } catch (e) {
+        console.warn('No se pudo eliminar el audio anterior del bucket:', e);
+      }
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('media_type', 'audio');
+
+    const response = await builderService.uploadMedia(deploymentId, formData);
+    if (response.data && response.data.url) {
+      localConfig.value.has_music = true;
+      localConfig.value.audioUrl = response.data.url;
+      if (!localConfig.value.music) {
+        localConfig.value.music = {};
+      }
+      localConfig.value.music.has_music = true;
+      localConfig.value.music.audioUrl = response.data.url;
+      localConfig.value.music.audioTitle = response.data.filename || file.name;
+      localConfig.value.music.audioDuration = 0;
+      localConfig.value.music.audioStartOffset = 0;
+      localConfig.value.music.audioEndOffset = null;
+      uploadedAudioFile.value = file;
+      saveStatus.value = 'unsaved';
+      toast.success('¡Canción subida exitosamente!');
+    }
+  } catch (error) {
+    console.error('Error al subir audio:', error);
+    toast.error(error.response?.data?.error || 'Ocurrió un error al subir el archivo de audio.');
+  } finally {
+    isUploadingAudio.value = false;
+    if (event.target) event.target.value = '';
+  }
+};
+
+const removeBackgroundAudio = async () => {
+  const currentUrl = localConfig.value.audioUrl || localConfig.value.music?.audioUrl;
+  if (isDeploymentMediaUrl(currentUrl, deploymentSlug.value)) {
+    try {
+      await builderService.deleteMedia(deploymentId, currentUrl);
+    } catch (e) {
+      console.warn('No se pudo eliminar el archivo de audio del servidor:', e);
+    }
+  }
+
+  localConfig.value.audioUrl = '';
+  uploadedAudioFile.value = null;
+  if (!localConfig.value.music) {
+    localConfig.value.music = {};
+  }
+  localConfig.value.music.audioUrl = '';
+  localConfig.value.music.audioTitle = '';
+  localConfig.value.music.audioDuration = 0;
+  localConfig.value.music.audioStartOffset = 0;
+  localConfig.value.music.audioEndOffset = null;
+  saveStatus.value = 'unsaved';
+  toast.info('Audio eliminado del diseño.');
 };
 
 // Sincronizar el envelope heredado
@@ -3255,7 +3480,7 @@ const uploadImages = async (event) => {
 const removeImageUrl = async (index) => {
   const imageUrl = localConfig.value.photo_carousel.images[index];
   
-  if (imageUrl && imageUrl.includes('/media/deployments/')) {
+  if (isDeploymentMediaUrl(imageUrl, deploymentSlug.value)) {
     try {
       await builderService.deleteMedia(deploymentId, imageUrl);
     } catch (e) {
@@ -3286,7 +3511,7 @@ const uploadCoverVideo = async (event) => {
     formData.append('file', file);
 
     // Si ya existía un video anterior almacenado en el bucket, intentar borrarlo
-    if (localConfig.value.cover.videoUrl && localConfig.value.cover.videoUrl.includes('/media/deployments/')) {
+    if (isDeploymentMediaUrl(localConfig.value.cover.videoUrl, deploymentSlug.value)) {
       try {
         await builderService.deleteMedia(deploymentId, localConfig.value.cover.videoUrl);
       } catch (e) {}
@@ -3318,8 +3543,8 @@ const uploadCoverImage = async (event) => {
     const formData = new FormData();
     formData.append('file', files[0]);
     
-    // Si ya existía una imagen local, borrarla para ahorrar espacio
-    if (localConfig.value.cover.coverPhoto && localConfig.value.cover.coverPhoto.includes('/media/deployments/')) {
+    // Si ya existía una imagen local o en R2, borrarla para ahorrar espacio
+    if (isDeploymentMediaUrl(localConfig.value.cover.coverPhoto, deploymentSlug.value)) {
       try {
         await builderService.deleteMedia(deploymentId, localConfig.value.cover.coverPhoto);
       } catch (e) {}

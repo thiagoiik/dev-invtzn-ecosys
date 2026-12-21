@@ -29,7 +29,9 @@ vi.mock('vue-toastification', () => ({
 vi.mock('../../services/builderService', () => ({
   builderService: {
     getDeployment: vi.fn(),
-    saveCustomData: vi.fn()
+    saveCustomData: vi.fn(),
+    uploadMedia: vi.fn(),
+    deleteMedia: vi.fn()
   }
 }));
 
@@ -166,5 +168,65 @@ describe('CatalogFormView.vue', () => {
     expect(windowOpenSpy).toHaveBeenCalledWith('/i/mi-boda-espectacular', '_blank');
     
     windowOpenSpy.mockRestore();
+  });
+
+  it('permite subir audio en CatalogFormView para STANDARD y bloquea recorte; lo habilita en PREMIUM', async () => {
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        status: 'DRAFT',
+        slug: 'cat-std',
+        allowed_features: {
+          background_music: true,
+          custom_audio_url: true,
+          audio_trim: false
+        },
+        custom_data: {
+          has_music: true,
+          audioUrl: 'https://media.invitazyon.online/deployments/cat-std/song.mp3',
+          music: {
+            has_music: true,
+            audioUrl: 'https://media.invitazyon.online/deployments/cat-std/song.mp3'
+          }
+        }
+      }
+    });
+
+    const wrapperStd = mount(CatalogFormView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapperStd.vm.$nextTick();
+
+    expect(wrapperStd.find('[data-testid="catalog-audio-file-input"]').exists()).toBe(true);
+    expect(wrapperStd.find('[data-testid="catalog-audio-trim-lock"]').exists()).toBe(true);
+    expect(wrapperStd.find('[data-testid="waveform-track"]').exists()).toBe(false);
+
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        status: 'DRAFT',
+        slug: 'cat-prem',
+        allowed_features: {
+          background_music: true,
+          custom_audio_url: true,
+          audio_trim: true
+        },
+        custom_data: {
+          has_music: true,
+          audioUrl: 'https://media.invitazyon.online/deployments/cat-prem/song.mp3',
+          music: {
+            has_music: true,
+            audioUrl: 'https://media.invitazyon.online/deployments/cat-prem/song.mp3',
+            audioDuration: 180,
+            audioStartOffset: 30,
+            audioEndOffset: 90
+          }
+        }
+      }
+    });
+
+    const wrapperPrem = mount(CatalogFormView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapperPrem.vm.$nextTick();
+
+    expect(wrapperPrem.find('[data-testid="catalog-audio-trim-lock"]').exists()).toBe(false);
+    expect(wrapperPrem.find('[data-testid="waveform-track"]').exists()).toBe(true);
   });
 });

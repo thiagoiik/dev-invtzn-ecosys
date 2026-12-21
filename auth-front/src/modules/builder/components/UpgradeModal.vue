@@ -86,11 +86,14 @@
               <li class="flex items-center gap-2 text-slate-200 text-sm">
                 <span class="text-emerald-400">✓</span> Cuenta Regresiva
               </li>
-              <li class="flex items-center gap-2 text-sm" :class="idx === 1 ? 'text-white font-bold' : 'text-slate-500 opacity-50'">
-                <span :class="idx === 1 ? 'text-emerald-400' : 'text-slate-600'">{{ idx === 1 ? '✓' : '✕' }}</span> Sobres 3D Premium
+              <li class="flex items-center gap-2 text-slate-200 text-sm">
+                <span class="text-emerald-400">✓</span> Música de fondo (Sube tu canción)
               </li>
               <li class="flex items-center gap-2 text-sm" :class="idx === 1 ? 'text-white font-bold' : 'text-slate-500 opacity-50'">
-                <span :class="idx === 1 ? 'text-emerald-400' : 'text-slate-600'">{{ idx === 1 ? '✓' : '✕' }}</span> Música Sintetizada
+                <span :class="idx === 1 ? 'text-emerald-400' : 'text-slate-600'">{{ idx === 1 ? '✓' : '✕' }}</span> Recorte de canción al segundo exacto
+              </li>
+              <li class="flex items-center gap-2 text-sm" :class="idx === 1 ? 'text-white font-bold' : 'text-slate-500 opacity-50'">
+                <span :class="idx === 1 ? 'text-emerald-400' : 'text-slate-600'">{{ idx === 1 ? '✓' : '✕' }}</span> Sobres 3D Premium
               </li>
               <li class="flex items-center gap-2 text-sm" :class="idx === 1 ? 'text-white font-bold' : 'text-slate-500 opacity-50'">
                 <span :class="idx === 1 ? 'text-emerald-400' : 'text-slate-600'">{{ idx === 1 ? '✓' : '✕' }}</span> Cronograma / Itinerario

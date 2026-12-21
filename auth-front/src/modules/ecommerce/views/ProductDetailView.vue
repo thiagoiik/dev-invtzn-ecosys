@@ -230,7 +230,7 @@ const dynamicFeatures = computed(() => {
   if (tier === 'PREMIUM') {
     return [
       { name: 'RSVP Avanzado', icon: '✉️', desc: 'Alergias, menú y pases' },
-      { name: 'Música de Fondo', icon: '🎵', desc: 'Carga tus archivos' },
+      { name: 'Música de Fondo', icon: '🎵', desc: 'Sube y recorta tu canción' },
       { name: 'Contador', icon: '🕰️', desc: 'Cuenta regresiva' },
       { name: 'Cronograma', icon: '📅', desc: 'Línea de tiempo' },
       { name: 'Sobres 3D', icon: '✉️', desc: 'Apertura interactiva' },
@@ -239,7 +239,7 @@ const dynamicFeatures = computed(() => {
   } else if (tier === 'STANDARD') {
     return [
       { name: 'RSVP en Panel', icon: '✉️', desc: 'Control en tiempo real' },
-      { name: 'Música de Fondo', icon: '🎵', desc: 'Música predeterminada' },
+      { name: 'Música de Fondo', icon: '🎵', desc: 'Sube tu propia canción' },
       { name: 'Contador', icon: '🕰️', desc: 'Cuenta regresiva' },
       { name: 'Temas', icon: '🎨', desc: 'Colores personalizables' }
     ];

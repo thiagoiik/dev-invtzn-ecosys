@@ -10,6 +10,7 @@ const audioTrigger = ref(0);
 const videoTrigger = ref(0);
 
 let safetyTimer = null;
+const audioTouchHandlers = new Set();
 
 export function useInvitationLifecycle() {
   /**
@@ -58,6 +59,18 @@ export function useInvitationLifecycle() {
   };
 
   /**
+   * Registra un callback que se ejecutará de forma síncrona dentro del gesto de toque del sobre.
+   * Crítico en iOS Safari y WebViews (WhatsApp/Instagram) para desbloquear audio sin perder user activation.
+   */
+  const registerAudioTouchHandler = (handler) => {
+    if (typeof handler !== 'function') return () => {};
+    audioTouchHandlers.add(handler);
+    return () => {
+      audioTouchHandlers.delete(handler);
+    };
+  };
+
+  /**
    * Dispara el primer toque capturado por el usuario (en el sobre o botón de entrada).
    * Desbloquea las políticas de autoplay de audio/video de iOS y Android.
    * Si el video tiene audio propio, prioriza el audio del video para no mezclar dos sonidos a la vez.
@@ -69,6 +82,13 @@ export function useInvitationLifecycle() {
     // Si el video tiene audio propio, no encimamos la música de fondo al inicio
     if (!videoHasAudio.value) {
       audioTrigger.value++;
+      audioTouchHandlers.forEach((handler) => {
+        try {
+          handler();
+        } catch (err) {
+          console.warn('[InvitationLifecycle] Audio touch handler error:', err);
+        }
+      });
     }
   };
 
@@ -107,6 +127,7 @@ export function useInvitationLifecycle() {
     setRequiresVideo,
     setVideoHasAudio,
     notifyVideoReady,
+    registerAudioTouchHandler,
     triggerFirstTouch,
     notifyEnvelopeOpened,
     reset
