@@ -168,3 +168,70 @@ def test_notifications_list_and_self_cleaning_for_admin():
     assert "Notificación del sistema sin ID de invitación" in subjects
     # Verify the ACTIVE template one is filtered out (self-cleaned)
     assert f"El Diseñador Mamba solicita revisión (ID: {active_dep.id})" not in subjects
+
+
+@pytest.mark.django_db
+def test_public_support_ticket_sends_email_and_notifies_admin(settings):
+    from django.core import mail
+    from profiles.models import CommunicationLog
+
+    settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    admin_user = UserProfile.objects.create(remote_auth_id=200, custom_role='ADMIN')
+
+    client = APIClient()
+    payload = {
+        'name': 'Ana Pérez',
+        'email': 'ana@example.com',
+        'subject': 'Duda sobre mi invitación',
+        'message': 'Hola, necesito ayuda para cambiar la música de fondo de mi boda.'
+    }
+
+    response = client.post('/api/v1/public/support-ticket/', payload, format='json')
+    assert response.status_code == 201
+    assert len(mail.outbox) == 1
+    assert 'Duda sobre mi invitación' in mail.outbox[0].subject
+    assert mail.outbox[0].reply_to == ['ana@example.com']
+    assert 'soporte@invitazyon.online' in mail.outbox[0].to
+
+    assert CommunicationLog.objects.filter(
+        user=admin_user,
+        channel=CommunicationLog.Channel.SYSTEM,
+        subject__icontains='Ana Pérez',
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_public_support_ticket_validates_payload():
+    client = APIClient()
+    response = client.post(
+        '/api/v1/public/support-ticket/',
+        {'name': 'A', 'email': 'not-an-email', 'subject': 'Hi', 'message': 'Corto'},
+        format='json',
+    )
+    assert response.status_code == 400
+    assert 'email' in response.data
+    assert 'message' in response.data
+
+
+@pytest.mark.django_db
+def test_public_support_ticket_returns_503_when_smtp_fails(monkeypatch):
+    from django.core.mail import EmailMessage
+
+    def broken_send(self, fail_silently=False):
+        raise RuntimeError('SMTP down')
+
+    monkeypatch.setattr(EmailMessage, 'send', broken_send)
+
+    client = APIClient()
+    response = client.post(
+        '/api/v1/public/support-ticket/',
+        {
+            'name': 'Carlos López',
+            'email': 'carlos@example.com',
+            'subject': 'Error al cargar foto',
+            'message': 'Intenté subir una foto desde mi celular y no se reflejó en la vista previa.'
+        },
+        format='json',
+    )
+    assert response.status_code == 503
+    assert 'soporte@invitazyon.online' in response.data['error']

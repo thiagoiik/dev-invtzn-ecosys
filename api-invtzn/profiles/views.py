@@ -1,8 +1,21 @@
-from rest_framework import viewsets, mixins, permissions
+import logging
+from django.conf import settings
+from django.core.mail import EmailMessage
+from rest_framework import viewsets, mixins, permissions, status
 from rest_framework.response import Response
 from rest_framework.decorators import action
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
 from .models import UserProfile, WalletLog, SiteReview, CommunicationLog
-from .serializers import UserProfileSerializer, WalletLogSerializer, SiteReviewSerializer, CommunicationLogSerializer
+from .serializers import (
+    UserProfileSerializer,
+    WalletLogSerializer,
+    SiteReviewSerializer,
+    CommunicationLogSerializer,
+    SupportTicketSerializer,
+)
+
+logger = logging.getLogger(__name__)
 
 class UserProfileViewSet(mixins.ListModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):
     serializer_class = UserProfileSerializer
@@ -228,3 +241,65 @@ class SiteReviewViewSet(viewsets.ModelViewSet):
         review.is_approved = not review.is_approved
         review.save()
         return Response({'success': f'Estado de aprobación cambiado a {review.is_approved}', 'is_approved': review.is_approved})
+
+
+class SupportTicketThrottle(AnonRateThrottle):
+    rate = '10/hour'
+
+
+class SupportTicketView(APIView):
+    """
+    Endpoint público para recibir solicitudes de soporte desde el Centro de Ayuda (/ayuda).
+    Envía correo al buzón oficial de soporte y registra alerta interna para administradores.
+    """
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [SupportTicketThrottle]
+
+    def post(self, request):
+        serializer = SupportTicketSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+        support_email = getattr(settings, 'SUPPORT_EMAIL', 'soporte@invitazyon.online')
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'Invitazyon <no-reply@send.invitazyon.online>')
+
+        email_subject = f"[Soporte Invitazyon] {data['subject']}"
+        email_body = (
+            f"Nuevo mensaje desde el Centro de Ayuda\n\n"
+            f"Nombre: {data['name']}\n"
+            f"Correo: {data['email']}\n"
+            f"Asunto: {data['subject']}\n\n"
+            f"Mensaje:\n{data['message']}\n"
+        )
+
+        try:
+            mail = EmailMessage(
+                subject=email_subject,
+                body=email_body,
+                from_email=from_email,
+                to=[support_email],
+                reply_to=[data['email']],
+            )
+            mail.send(fail_silently=False)
+        except Exception as exc:
+            logger.error("Error enviando correo de soporte: %s", exc)
+            return Response(
+                {'error': 'No pudimos entregar tu mensaje en este momento. Escríbenos directamente a soporte@invitazyon.online.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        admins = UserProfile.objects.filter(custom_role=UserProfile.Role.ADMIN)
+        notif_subject = f"Soporte ({data['name']}): {data['subject']}"[:255]
+        for admin in admins:
+            CommunicationLog.objects.create(
+                user=admin,
+                channel=CommunicationLog.Channel.SYSTEM,
+                subject=notif_subject,
+            )
+
+        return Response(
+            {'detail': 'Mensaje recibido correctamente. Nuestro equipo te responderá a la brevedad.'},
+            status=status.HTTP_201_CREATED,
+        )
