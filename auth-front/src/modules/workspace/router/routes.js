@@ -61,7 +61,7 @@ export default [
         component: () => import('../views/DevToolsView.vue'),
         meta: { 
           requiresAuth: true,
-          roles: ['ADMIN', 'FRANCHISEE'],
+          requiresRole: ['ADMIN', 'FRANCHISEE'],
           title: 'Herramientas Dev'
         }
       },
@@ -71,7 +71,7 @@ export default [
         component: () => import('../views/CouponsView.vue'),
         meta: { 
           requiresAuth: true,
-          roles: ['ADMIN', 'FRANCHISEE'],
+          requiresRole: ['ADMIN', 'FRANCHISEE'],
           title: 'Gestión de Cupones'
         }
       },
