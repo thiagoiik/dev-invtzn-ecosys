@@ -17,9 +17,9 @@
       </div>
 
       <div class="pt-6 border-t border-slate-50">
-        <div class="text-[10px] font-black text-slate-300 uppercase tracking-[0.3em] mb-4">Invitazyon Engine</div>
+        <div class="text-[10px] font-black text-slate-300 uppercase tracking-[0.3em] mb-4">Invitazyon</div>
         <button v-if="showContact" @click="handleContact" class="btn btn-ghost btn-sm text-primary font-bold">
-          Contactar Organizador
+          Ir al Centro de Ayuda
         </button>
       </div>
     </div>
@@ -27,8 +27,9 @@
 </template>
 
 <script setup>
-import { defineProps } from 'vue';
+import { useRouter } from 'vue-router';
 
+const router = useRouter();
 const props = defineProps({
   status: { type: String, default: 'EXPIRED' },
   showContact: { type: Boolean, default: false }
@@ -40,8 +41,7 @@ const message = props.status === 'EXPIRED'
   : 'El organizador ha pausado temporalmente la visualización de este diseño.';
 
 const handleContact = () => {
-  // Lógica futura para contactar
-  window.alert('Funcionalidad de contacto próximamente.');
+  router.push('/ayuda');
 };
 </script>
 

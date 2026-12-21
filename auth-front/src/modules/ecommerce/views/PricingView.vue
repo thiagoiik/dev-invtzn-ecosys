@@ -40,15 +40,15 @@
                 <svg class="w-4 h-4 text-primary flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
                 <span>RSVP directo a tu WhatsApp</span>
               </li>
-              <li class="text-slate-350 flex items-center gap-1.5">
+              <li class="text-slate-400 flex items-center gap-1.5">
                 <svg class="w-4 h-4 text-slate-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M18 12H6"></path></svg>
                 <span>Sin Música de Fondo</span>
               </li>
-              <li class="text-slate-350 flex items-center gap-1.5">
+              <li class="text-slate-400 flex items-center gap-1.5">
                 <svg class="w-4 h-4 text-slate-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M18 12H6"></path></svg>
                 <span>Sin Cuenta Regresiva</span>
               </li>
-              <li class="text-slate-350 flex items-center gap-1.5">
+              <li class="text-slate-400 flex items-center gap-1.5">
                 <svg class="w-4 h-4 text-slate-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M18 12H6"></path></svg>
                 <span>Marca de agua en visualización</span>
               </li>
@@ -124,7 +124,7 @@
               <span class="text-slate-500 text-sm font-bold uppercase">MXN</span>
             </div>
             <div class="w-full h-[1px] bg-slate-800"></div>
-            <ul class="space-y-4 text-xs font-bold text-slate-350">
+            <ul class="space-y-4 text-xs font-bold text-slate-300">
               <li class="flex items-center gap-1.5 text-purple-400">
                 <svg class="w-4 h-4 text-purple-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
                 <span>Sin marcas de agua</span>
@@ -191,7 +191,8 @@ const handleAction = async (tier) => {
       router.push({ name: 'register', query: { redirect: 'create-basic' } });
     } else {
       try {
-        const res = await deploymentService.createSandbox(1);
+        const basicProductId = await deploymentService.resolveBasicProductId();
+        const res = await deploymentService.createSandbox(basicProductId);
         toast.success('¡Lienzo básico creado!');
         router.push(`/builder/${res.data.id}`);
       } catch (err) {

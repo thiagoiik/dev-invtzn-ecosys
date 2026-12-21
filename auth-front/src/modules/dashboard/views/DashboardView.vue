@@ -193,7 +193,7 @@
               Diseño: <strong class="text-primary">/i/{{ selectedDepForGuests?.slug || selectedDepForGuests?.id }}</strong>
             </p>
           </div>
-          <button @click="closeGuestsModal" class="text-slate-450 hover:text-slate-650 font-bold text-xl">✕</button>
+          <button @click="closeGuestsModal" class="text-slate-400 hover:text-slate-600 font-bold text-xl">✕</button>
         </div>
 
         <!-- Loader -->
@@ -238,13 +238,21 @@
 
           <!-- Buscador y Tabla -->
           <div class="space-y-3 flex-grow flex flex-col overflow-hidden">
-            <div class="flex gap-2">
+            <div class="flex flex-col sm:flex-row gap-2">
               <input 
                 v-model="guestsSearchQuery" 
                 type="text" 
                 placeholder="Buscar invitado por nombre..." 
                 class="input input-bordered w-full h-12 rounded-xl text-sm px-4 border border-slate-200 bg-white focus:ring-2 focus:ring-primary/10 transition-all"
               />
+              <button
+                type="button"
+                @click="exportGuestsCsv"
+                :disabled="filteredGuests.length === 0"
+                class="btn btn-outline border-slate-200 text-slate-700 hover:bg-slate-100 h-12 rounded-xl px-5 font-bold shrink-0"
+              >
+                ⬇ Exportar CSV
+              </button>
             </div>
 
             <!-- Tabla de Invitados -->
@@ -358,6 +366,54 @@ const filteredGuests = computed(() => {
   const q = guestsSearchQuery.value.toLowerCase();
   return guestsList.value.filter(g => g.full_name.toLowerCase().includes(q));
 });
+
+const escapeCsvField = (value) => {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+};
+
+const exportGuestsCsv = () => {
+  if (filteredGuests.value.length === 0) return;
+
+  const isPremium = selectedDepForGuests.value?.product_tier === 'PREMIUM';
+  const headers = ['Invitado', 'Asistencia', 'Acompañantes'];
+  if (isPremium) {
+    headers.push('Menú', 'Alergias / Notas');
+  }
+  headers.push('Prueba', 'Fecha de Registro');
+
+  const rows = filteredGuests.value.map((guest) => {
+    const base = [
+      guest.full_name,
+      guest.attending ? 'Sí asistirá' : 'No asistirá',
+      guest.attending ? (guest.companions_count ?? 0) : 0
+    ];
+    if (isPremium) {
+      base.push(
+        guest.attending ? (guest.menu_selection || '') : '',
+        guest.attending ? (guest.dietary_notes || '') : ''
+      );
+    }
+    base.push(guest.is_test ? 'Sí' : 'No', guest.created_at || '');
+    return base.map(escapeCsvField).join(',');
+  });
+
+  const csvContent = `\uFEFF${headers.map(escapeCsvField).join(',')}\n${rows.join('\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const slug = selectedDepForGuests.value?.slug || selectedDepForGuests.value?.id || 'evento';
+  link.href = url;
+  link.setAttribute('download', `invitados-${slug}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  toast.success('Lista exportada en formato CSV.');
+};
 
 const totalConfirmedCount = computed(() => {
   return guestsList.value
