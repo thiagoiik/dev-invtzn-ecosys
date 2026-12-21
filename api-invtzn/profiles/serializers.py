@@ -55,3 +55,25 @@ class CommunicationLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = CommunicationLog
         fields = ['id', 'user', 'channel', 'subject', 'sent_at']
+
+
+class SupportTicketSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150, trim_whitespace=True)
+    email = serializers.EmailField(max_length=254)
+    subject = serializers.CharField(max_length=200, trim_whitespace=True)
+    message = serializers.CharField(max_length=4000, trim_whitespace=True)
+
+    def validate_name(self, value):
+        if len(value) < 2:
+            raise serializers.ValidationError("Por favor ingresa tu nombre completo.")
+        return value
+
+    def validate_subject(self, value):
+        if len(value) < 3:
+            raise serializers.ValidationError("El asunto es demasiado corto.")
+        return value
+
+    def validate_message(self, value):
+        if len(value) < 10:
+            raise serializers.ValidationError("Por favor detalla un poco más tu mensaje (mínimo 10 caracteres).")
+        return value

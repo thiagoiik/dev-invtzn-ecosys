@@ -29,7 +29,7 @@ const router = createRouter({
     { 
       path: '/:pathMatch(.*)*', 
       name: 'NotFound', 
-      redirect: '/dashboard' 
+      component: () => import('@/modules/ecommerce/views/NotFoundView.vue')
     }
   ]
 });

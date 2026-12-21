@@ -64,7 +64,7 @@
                   {{ product.tier_level }}
                 </span>
               </td>
-              <td class="px-6 py-4 text-right font-semibold text-slate-850">
+              <td class="px-6 py-4 text-right font-semibold text-slate-800">
                 ${{ parseFloat(product.base_price).toFixed(2) }}
               </td>
               <td class="px-6 py-4 text-center">

@@ -74,7 +74,7 @@
 
           <!-- Hover Overlay Info (Micro-interaction) -->
           <div class="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/40 transition-colors duration-500 flex items-center justify-center z-20">
-            <span class="opacity-0 group-hover:opacity-100 transition-all duration-500 bg-white text-slate-955 px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-widest shadow-xl transform translate-y-4 group-hover:translate-y-0">
+            <span class="opacity-0 group-hover:opacity-100 transition-all duration-500 bg-white text-slate-950 px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-widest shadow-xl transform translate-y-4 group-hover:translate-y-0">
               Ver Detalles
             </span>
           </div>
@@ -91,7 +91,7 @@
       <!-- Product Details Modal -->
       <div 
         v-if="isDetailsModalOpen && selectedProductForModal" 
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-955/60 backdrop-blur-sm"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
         @click.self="closeProductModal"
       >
         <div 

@@ -64,7 +64,8 @@ const handleLogin = async () => {
     if (redirectTo === 'create-basic') {
       try {
         const { deploymentService } = await import('@/modules/ecommerce/services/deploymentService');
-        const res = await deploymentService.createSandbox(1);
+        const basicProductId = await deploymentService.resolveBasicProductId();
+        const res = await deploymentService.createSandbox(basicProductId);
         toast.success('¡Lienzo básico creado!');
         router.push(`/builder/${res.data.id}`);
       } catch (err) {

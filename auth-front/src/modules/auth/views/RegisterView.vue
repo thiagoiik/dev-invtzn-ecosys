@@ -8,8 +8,8 @@
       </div>
       
       <div class="form-control w-full">
-        <label class="label"><span class="label-text font-semibold">Email (Opcional)</span></label>
-        <input v-model="form.email" type="email" class="input input-bordered w-full" />
+        <label class="label"><span class="label-text font-semibold">Correo electrónico</span></label>
+        <input v-model="form.email" type="email" placeholder="tu@correo.com" class="input input-bordered w-full" required />
       </div>
       
       <div class="form-control w-full">
@@ -28,7 +28,8 @@
           <span class="label-text">
             He leído y acepto los 
             <router-link :to="{ name: 'terms' }" target="_blank" class="link link-primary">Términos y Condiciones</router-link> 
-            y la Política de Privacidad.
+            y la 
+            <router-link :to="{ name: 'privacy' }" target="_blank" class="link link-primary">Política de Privacidad</router-link>.
           </span>
         </label>
       </div>
@@ -81,7 +82,14 @@ const handleRegister = async () => {
     const redirectTo = router.currentRoute.value.query.redirect;
     router.push({ name: 'login', query: redirectTo ? { redirect: redirectTo } : {} });
   } catch (error) {
-    toast.error('Error al registrar. Verifica los datos ingresados.');
+    const data = error.response?.data;
+    let firstError = null;
+    if (data && typeof data === 'object') {
+      const firstKey = Object.keys(data)[0];
+      const val = data[firstKey];
+      firstError = Array.isArray(val) ? val[0] : (typeof val === 'string' ? val : null);
+    }
+    toast.error(firstError || 'Error al registrar. Verifica los datos ingresados.');
   } finally {
     loading.value = false;
   }

@@ -470,7 +470,7 @@
                 <option value="STANDARD">Estándar (Base de datos + Acompañantes)</option>
                 <option value="PREMIUM">Premium (Base de datos + Menú + Alergias)</option>
               </select>
-              <p class="text-[10px] text-slate-450 mt-1">Permite seleccionar el tipo de RSVP.</p>
+              <p class="text-[10px] text-slate-400 mt-1">Permite seleccionar el tipo de RSVP.</p>
             </div>
 
             <div class="form-group">
@@ -945,7 +945,7 @@
           <div v-if="activeTab === 'theme'" class="tab-content fade-in space-y-6">
             <!-- Bloque 1: Estructura de Secciones (Tema) -->
             <div class="space-y-3">
-              <h4 class="font-extrabold text-sm text-slate-350">1. Estructura de Secciones (Tema)</h4>
+              <h4 class="font-extrabold text-sm text-slate-300">1. Estructura de Secciones (Tema)</h4>
               <div class="grid grid-cols-3 gap-2">
                 <button
                   type="button"
@@ -992,7 +992,7 @@
             <!-- Bloque 2: Paleta de Colores -->
             <div class="space-y-3 pt-2">
               <div class="flex justify-between items-center">
-                <h4 class="font-extrabold text-sm text-slate-350">2. Paleta de Colores</h4>
+                <h4 class="font-extrabold text-sm text-slate-300">2. Paleta de Colores</h4>
                 <span v-if="!allowedFeatures.custom_theme" class="text-[9px] font-black uppercase tracking-wider bg-warning/20 text-warning px-1.5 py-0.5 rounded">MODO BASIC</span>
               </div>
               
@@ -1073,7 +1073,7 @@
 
             <!-- Bloque 3: Fondo del Contenido -->
             <div class="space-y-3 pt-2">
-              <h4 class="font-extrabold text-sm text-slate-350">3. Fondo del Contenido</h4>
+              <h4 class="font-extrabold text-sm text-slate-300">3. Fondo del Contenido</h4>
               
               <div class="form-group">
                 <label>Tipo de Fondo</label>
@@ -1723,7 +1723,7 @@
               <!-- Filas de Personas -->
               <div class="space-y-4 pt-2">
                 <div class="flex justify-between items-center">
-                  <h4 class="font-extrabold text-sm text-slate-350">Filas de Personas / Roles</h4>
+                  <h4 class="font-extrabold text-sm text-slate-300">Filas de Personas / Roles</h4>
                   <button 
                     type="button" 
                     @click="addProtocolRow(activeTab)" 

@@ -47,8 +47,8 @@
               </div>
               <li><router-link to="/profile" class="py-3 rounded-xl">👤 Mi Perfil</router-link></li>
               <li><router-link to="/dashboard/orders" class="py-3 rounded-xl">📦 Mis Pedidos</router-link></li>
-              <li v-if="['ADMIN', 'VENDOR'].includes(authStore.role)">
-                <router-link to="/workspace" class="py-3 rounded-xl text-primary font-bold">🏢 Ir al Workspace POS</router-link>
+              <li v-if="['ADMIN', 'FRANCHISEE', 'MANAGER', 'VENDOR', 'DESIGNER'].includes(authStore.role)">
+                <router-link to="/workspace" class="py-3 rounded-xl text-primary font-bold">🏢 Ir al Workspace</router-link>
               </li>
               <li><a @click="handleLogout" class="py-3 rounded-xl text-error hover:bg-error/10">🔌 Cerrar Sesión</a></li>
             </ul>
@@ -86,7 +86,6 @@
           <ul class="space-y-4 text-sm font-bold text-slate-400">
             <li><router-link to="/catalog" class="hover:text-primary transition-colors">Catálogo</router-link></li>
             <li><router-link to="/precios" class="hover:text-primary transition-colors">Precios</router-link></li>
-            <li><a href="#" class="hover:text-primary transition-colors">Showcase</a></li>
           </ul>
         </div>
         <div>
@@ -99,14 +98,11 @@
           </ul>
         </div>
       </div>
-      <div class="max-w-7xl mx-auto pt-10 border-t border-slate-50 flex flex-col md:row items-center justify-between gap-6 text-slate-300">
-        <p class="text-[10px] font-black uppercase tracking-[0.2em]">© 2026 INVITAZYON DIGITAL LUXURY. TODOS LOS DERECHOS RESERVADOS.</p>
-        <div class="flex gap-6">
-          <!-- Social Placeholders -->
-          <span class="w-5 h-5 bg-slate-100 rounded-full"></span>
-          <span class="w-5 h-5 bg-slate-100 rounded-full"></span>
-          <span class="w-5 h-5 bg-slate-100 rounded-full"></span>
-        </div>
+      <div class="max-w-7xl mx-auto pt-10 border-t border-slate-50 flex flex-col md:flex-row items-center justify-between gap-6 text-slate-400">
+        <p class="text-[10px] font-black uppercase tracking-[0.2em]">© 2026 INVITAZYON. TODOS LOS DERECHOS RESERVADOS.</p>
+        <a href="mailto:soporte@invitazyon.online" class="text-xs font-bold hover:text-primary transition-colors">
+          soporte@invitazyon.online
+        </a>
       </div>
     </footer>
   </div>

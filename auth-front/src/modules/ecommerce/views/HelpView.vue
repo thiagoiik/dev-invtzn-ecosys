@@ -56,7 +56,10 @@
       <section class="bg-white rounded-[2.5rem] p-8 md:p-12 shadow-sm border border-slate-100 space-y-8">
         <div class="space-y-2">
           <h2 class="text-2xl font-black text-slate-800">Contactar a Soporte</h2>
-          <p class="text-slate-400 text-sm font-medium">¿Tienes alguna duda técnica o comercial? Envíanos un mensaje.</p>
+          <p class="text-slate-500 text-sm font-medium">
+            ¿Tienes alguna duda técnica o comercial? Envíanos un mensaje o escríbenos directamente a
+            <a href="mailto:soporte@invitazyon.online" class="text-primary font-bold hover:underline">soporte@invitazyon.online</a>.
+          </p>
         </div>
 
         <form @submit.prevent="submitTicket" class="space-y-6">
@@ -94,6 +97,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue';
 import { useToast } from 'vue-toastification';
+import invtznClient from '@/core/api/invtznClient';
 
 const toast = useToast();
 const submitting = ref(false);
@@ -109,16 +113,31 @@ onMounted(() => {
   window.scrollTo(0, 0);
 });
 
-const submitTicket = () => {
+const submitTicket = async () => {
   submitting.value = true;
-  setTimeout(() => {
-    toast.success('¡Mensaje enviado con éxito! Nos pondremos en contacto contigo en breve.');
+  try {
+    await invtznClient.post('public/support-ticket/', {
+      name: ticket.name.trim(),
+      email: ticket.email.trim(),
+      subject: ticket.subject.trim(),
+      message: ticket.message.trim()
+    });
+    toast.success('¡Mensaje enviado con éxito! Nuestro equipo te responderá pronto.');
     ticket.name = '';
     ticket.email = '';
     ticket.subject = '';
     ticket.message = '';
+  } catch (error) {
+    const serverError =
+      error.response?.data?.error ||
+      error.response?.data?.message?.[0] ||
+      error.response?.data?.detail;
+    toast.error(
+      serverError || 'No pudimos enviar tu mensaje. Escríbenos a soporte@invitazyon.online.'
+    );
+  } finally {
     submitting.value = false;
-  }, 1000);
+  }
 };
 </script>
 

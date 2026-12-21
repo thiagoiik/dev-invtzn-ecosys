@@ -150,7 +150,8 @@ const updateMetaTags = () => {
 
   const title = props.customData.og_title || props.customData.cover?.title || props.customData.event_title || 'Invitación Especial';
   const description = props.customData.og_description || props.customData.cover?.subtitle || props.customData.event_description || '¡Te invitamos a celebrar con nosotros!';
-  const image = props.customData.og_image || props.customData.cover?.coverPhoto || 'https://app.sandbox.invitazyon.online/img/og-home.jpg';
+  const fallbackImage = typeof window !== 'undefined' ? `${window.location.origin}/hero_phone_invitation.png` : 'https://invitazyon.online/hero_phone_invitation.png';
+  const image = props.customData.og_image || props.customData.cover?.coverPhoto || fallbackImage;
 
   document.title = title;
 

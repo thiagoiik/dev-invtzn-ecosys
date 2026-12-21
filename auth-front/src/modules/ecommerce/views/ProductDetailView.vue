@@ -58,9 +58,9 @@
             </template>
 
             <!-- Badges -->
-            <div class="absolute top-6 left-6 flex gap-2">
+            <div v-if="product.tier_level" class="absolute top-6 left-6 flex gap-2">
               <span class="bg-primary text-white px-4 py-1.5 rounded-full text-xs font-black tracking-widest uppercase shadow-lg shadow-primary/20">
-                Best Seller
+                {{ product.tier_level }}
               </span>
             </div>
           </div>
@@ -86,12 +86,6 @@
           <div class="bg-white rounded-[2.5rem] p-10 shadow-2xl shadow-slate-200/50 border border-slate-100 space-y-8">
             <div class="space-y-2">
               <h1 class="text-4xl font-black text-slate-900">{{ product.name }}</h1>
-              <div class="flex items-center gap-2">
-                <div class="rating rating-xs">
-                  <input v-for="i in 5" :key="i" type="radio" class="mask mask-star-2 bg-orange-400" :checked="i === 5" />
-                </div>
-                <span class="text-xs font-bold text-slate-400">(48 reseñas)</span>
-              </div>
             </div>
 
             <!-- Addon Selector Integration -->
@@ -105,7 +99,6 @@
               </div>
               <div class="flex items-baseline gap-2">
                 <span class="text-5xl font-black">${{ totalPrice }}</span>
-                <span class="text-slate-500 line-through text-lg" v-if="selectedAddonIds.length > 0">${{ totalPrice + 200 }}</span>
               </div>
               
               <div class="pt-6 space-y-4">
