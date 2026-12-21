@@ -640,18 +640,56 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             'success': 'Solicitud de revisión enviada al administrador exitosamente.'
         })
 
+    @staticmethod
+    def _has_valid_audio_signature(file_obj, ext):
+        current_pos = file_obj.tell() if hasattr(file_obj, 'tell') else 0
+        try:
+            file_obj.seek(0)
+            header = file_obj.read(32)
+        finally:
+            try:
+                file_obj.seek(current_pos)
+            except Exception:
+                pass
+
+        if not header or len(header) < 2:
+            return False
+
+        is_id3 = header.startswith(b'ID3')
+        is_mpeg_sync = header[0] == 0xFF and (header[1] & 0xE0) == 0xE0
+        is_mp4_ftyp = len(header) >= 8 and header[4:8] == b'ftyp'
+        is_adif = header.startswith(b'ADIF')
+
+        if ext == 'mp3':
+            return is_id3 or is_mpeg_sync
+        if ext == 'm4a':
+            return is_mp4_ftyp
+        if ext == 'aac':
+            return is_adif or is_id3 or is_mpeg_sync or is_mp4_ftyp
+        return False
+
     @action(detail=True, methods=['post'], url_path='upload-media')
     def upload_media(self, request, pk=None):
-        from rest_framework.parsers import MultiPartParser, FormParser
         from django.core.files.storage import default_storage
-        import os
+        import re
         import uuid
-        
-        # Override parsers specifically for this method inside the method doesn't work easily in DRF,
-        # but DRF usually handles multipart if configured globally or we can just access request.FILES
-        
+
+        ALLOWED_AUDIO_EXTENSIONS = {'mp3', 'm4a', 'aac'}
+        UNSUPPORTED_AUDIO_EXTENSIONS = {'ogg', 'oga', 'opus', 'wav', 'flac', 'wma', 'aiff'}
+        ALLOWED_AUDIO_MIMES = {
+            'audio/mpeg',
+            'audio/mp3',
+            'audio/mp4',
+            'audio/x-m4a',
+            'audio/m4a',
+            'audio/aac',
+            'audio/x-aac',
+            'application/octet-stream',
+        }
+        MAX_AUDIO_SIZE_BYTES = 15 * 1024 * 1024  # 15 MB
+
         deployment = self.get_object()
-        
+
         # Check permissions
         from profiles.models import UserProfile
         try:
@@ -659,42 +697,80 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             has_role = profile.custom_role in [UserProfile.Role.ADMIN, UserProfile.Role.DESIGNER]
         except Exception:
             has_role = False
-            
+
         if not has_role and str(deployment.user) != str(request.user.id):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("No tienes permisos para subir archivos a este diseño.")
-            
+
         if 'file' not in request.FILES:
             return Response({'error': 'No se encontró ningún archivo (campo "file").'}, status=400)
-            
+
         file_obj = request.FILES['file']
-        
-        # Crear un nombre único
-        ext = file_obj.name.split('.')[-1] if '.' in file_obj.name else 'bin'
+        raw_ext = file_obj.name.rsplit('.', 1)[-1].lower() if '.' in file_obj.name else ''
+        ext = re.sub(r'[^a-z0-9]', '', raw_ext) or 'bin'
+        requested_type = (request.data.get('media_type') or '').strip().lower()
+        content_type = (getattr(file_obj, 'content_type', '') or '').split(';')[0].strip().lower()
+
+        is_audio_upload = (
+            requested_type == 'audio'
+            or ext in ALLOWED_AUDIO_EXTENSIONS
+            or ext in UNSUPPORTED_AUDIO_EXTENSIONS
+            or content_type.startswith('audio/')
+        )
+
+        if is_audio_upload:
+            if not has_role and not deployment.allowed_features.get('background_music'):
+                return Response(
+                    {'error': 'La carga de música de fondo requiere plan Standard o Premium.'},
+                    status=403
+                )
+            if ext not in ALLOWED_AUDIO_EXTENSIONS:
+                return Response(
+                    {'error': 'Formato de audio no compatible. Sube un archivo .mp3, .m4a o .aac para asegurar reproducción en iOS y Android.'},
+                    status=400
+                )
+            if file_obj.size > MAX_AUDIO_SIZE_BYTES:
+                return Response(
+                    {'error': 'El archivo de audio supera el límite máximo permitido de 15 MB.'},
+                    status=400
+                )
+            if content_type and content_type not in ALLOWED_AUDIO_MIMES:
+                return Response(
+                    {'error': 'Tipo de archivo de audio no válido.'},
+                    status=400
+                )
+            if not self._has_valid_audio_signature(file_obj, ext):
+                return Response(
+                    {'error': 'El archivo no parece ser un audio válido (.mp3, .m4a o .aac).'},
+                    status=400
+                )
+
+        # Crear un nombre único y ruta POSIX compatible con S3/Cloudflare R2
         filename = f"{uuid.uuid4().hex}.{ext}"
-        
-        # Ruta donde se guardará (ej. /media/deployments/mi-slug/1234abcd.jpg)
-        save_path = os.path.join('deployments', deployment.slug, filename)
-        
+        save_path = f"deployments/{deployment.slug}/{filename}"
+
         # Guardar archivo
         file_path = default_storage.save(save_path, file_obj)
-        
+
         # Obtener URL
         file_url = request.build_absolute_uri(default_storage.url(file_path))
-        
+
         return Response({
             'success': 'Archivo subido exitosamente.',
-            'url': file_url
+            'url': file_url,
+            'filename': file_obj.name,
+            'size': file_obj.size
         })
 
     @action(detail=True, methods=['delete'], url_path='delete-media')
     def delete_media(self, request, pk=None):
         from django.core.files.storage import default_storage
         from django.conf import settings
+        import posixpath
         import urllib.parse
-        
+
         deployment = self.get_object()
-        
+
         # Check permissions
         from profiles.models import UserProfile
         try:
@@ -702,31 +778,46 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             has_role = profile.custom_role in [UserProfile.Role.ADMIN, UserProfile.Role.DESIGNER]
         except Exception:
             has_role = False
-            
+
         if not has_role and str(deployment.user) != str(request.user.id):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("No tienes permisos para borrar archivos de este diseño.")
-            
+
         file_url = request.data.get('url')
         if not file_url:
             return Response({'error': 'La URL del archivo es obligatoria.'}, status=400)
-            
-        # Parsear la URL para extraer el path relativo (ej. quitar el dominio y el /media/)
-        parsed_url = urllib.parse.urlparse(file_url)
-        path = parsed_url.path
+
+        # Parsear URL soportando almacenamiento local (/media/deployments/...) y Cloudflare R2 (/deployments/...)
+        parsed_url = urllib.parse.urlparse(str(file_url))
+        raw_path = urllib.parse.unquote(parsed_url.path or '')
         media_url = getattr(settings, 'MEDIA_URL', '/media/')
-        
-        if path.startswith(media_url):
-            file_path = path[len(media_url):]
+
+        if media_url and raw_path.startswith(media_url):
+            file_path = raw_path[len(media_url):]
         else:
-            file_path = path
-            
-        # Asegurarse de que el archivo pertenece a este deployment (seguridad path traversal)
-        if not file_path.startswith(f"deployments/{deployment.slug}/"):
+            file_path = raw_path
+
+        file_path = file_path.lstrip('/')
+
+        # Si la URL de R2 incluye el nombre del bucket como primer segmento (sin custom domain)
+        bucket_name = getattr(settings, 'AWS_STORAGE_BUCKET_NAME', None)
+        if bucket_name and file_path.startswith(f"{bucket_name}/"):
+            file_path = file_path[len(bucket_name) + 1:]
+
+        # Normalizar path para prevenir path traversal (ej. deployments/slug/../otro/a.mp3)
+        normalized_path = posixpath.normpath(file_path) if file_path else ''
+        expected_prefix = f"deployments/{deployment.slug}/"
+
+        if (
+            not normalized_path
+            or normalized_path.startswith('/')
+            or '..' in normalized_path.split('/')
+            or not normalized_path.startswith(expected_prefix)
+        ):
             return Response({'error': 'Operación no permitida en este archivo.'}, status=403)
-            
-        if default_storage.exists(file_path):
-            default_storage.delete(file_path)
+
+        if default_storage.exists(normalized_path):
+            default_storage.delete(normalized_path)
             return Response({'success': 'Archivo borrado exitosamente.'})
         else:
             return Response({'error': 'El archivo no existe.'}, status=404)

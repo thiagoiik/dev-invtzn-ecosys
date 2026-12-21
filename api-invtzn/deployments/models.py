@@ -75,6 +75,7 @@ class Deployment(models.Model):
         features = {
             'background_music': False,
             'custom_audio_url': False,
+            'audio_trim': False,
             'countdown_timer': False,
             'timeline': False,
             'custom_theme': False,
@@ -93,6 +94,7 @@ class Deployment(models.Model):
             features.update({
                 'background_music': True,
                 'custom_audio_url': True,
+                'audio_trim': True,
                 'countdown_timer': True,
                 'timeline': True,
                 'custom_theme': True,
@@ -103,7 +105,8 @@ class Deployment(models.Model):
         elif tier == 'STANDARD':
             features.update({
                 'background_music': True,
-                'custom_audio_url': False,
+                'custom_audio_url': True,
+                'audio_trim': False,
                 'countdown_timer': True,
                 'timeline': False,
                 'custom_theme': True,
@@ -115,6 +118,7 @@ class Deployment(models.Model):
             features.update({
                 'background_music': False,
                 'custom_audio_url': False,
+                'audio_trim': False,
                 'countdown_timer': False,
                 'timeline': False,
                 'custom_theme': True,

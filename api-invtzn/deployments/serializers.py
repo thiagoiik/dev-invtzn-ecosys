@@ -108,11 +108,45 @@ class DeploymentSerializer(serializers.ModelSerializer):
                     if b_type == 'PhotoCarouselBlock' and not allowed.get('photo_carousel'):
                         raise serializers.ValidationError("El bloque de Galería de Fotos (PhotoCarouselBlock) requiere plan Premium.")
 
-            # 2. Validar audio/música
-            music = value.get('music', {})
-            has_music_enabled = value.get('has_music', False) or music.get('has_music', False)
+            # 2. Validar audio/música y recorte (audio_trim exclusivo de Premium)
+            music = value.get('music') or {}
+            if not isinstance(music, dict):
+                music = {}
+            has_music_enabled = bool(value.get('has_music', False) or music.get('has_music', False))
             if has_music_enabled and not allowed.get('background_music'):
                 raise serializers.ValidationError("La música de fondo no está permitida en este plan.")
+
+            import math
+
+            def _parse_optional_seconds(raw, field_name):
+                if raw in (None, ''):
+                    return None
+                try:
+                    val = float(raw)
+                except (TypeError, ValueError):
+                    raise serializers.ValidationError(f"El campo {field_name} debe ser un número válido.")
+                if not math.isfinite(val) or val < 0:
+                    raise serializers.ValidationError(f"El campo {field_name} debe ser un número mayor o igual a 0.")
+                return val
+
+            parsed_start = _parse_optional_seconds(music.get('audioStartOffset'), 'audioStartOffset')
+            parsed_end = _parse_optional_seconds(music.get('audioEndOffset'), 'audioEndOffset')
+
+            has_trim_config = (
+                (parsed_start is not None and parsed_start > 0)
+                or (parsed_end is not None)
+            )
+            if has_music_enabled and has_trim_config and not allowed.get('audio_trim'):
+                raise serializers.ValidationError(
+                    "El recorte de audio y punto de inicio personalizado requiere plan Premium."
+                )
+
+            if parsed_end is not None:
+                effective_start = parsed_start or 0.0
+                if parsed_end <= effective_start:
+                    raise serializers.ValidationError(
+                        "El segundo final de recorte (audioEndOffset) debe ser mayor al segundo de inicio."
+                    )
 
             # 3. Validar metadatos Open Graph personalizados
             has_custom_og = any(value.get(key) for key in ['og_title', 'og_description', 'og_image'])

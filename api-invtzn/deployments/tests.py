@@ -796,3 +796,230 @@ class TestPublicRsvp:
         assert res.data['summary']['total_rsvps'] == 1
         assert res.data['summary']['total_whatsapp_clicks'] == 1
         assert res.data['summary']['rsvp_rate'] == 50.0
+
+
+@pytest.mark.django_db(databases=['default', 'telemetry_db'])
+class TestAudioUploadAndTrimPermissions:
+    def setup_method(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='audio_owner', password='password123')
+        UserProfile.objects.create(remote_auth_id=self.user.id, custom_role=UserProfile.Role.CLIENT)
+        self.client.force_authenticate(user=self.user)
+
+        self.basic_product = Product.objects.create(
+            name='Basic Audio Test', base_price=0, product_type='DIGITAL', tier_level='BASIC'
+        )
+        self.standard_product = Product.objects.create(
+            name='Standard Audio Test', base_price=499, product_type='DIGITAL', tier_level='STANDARD'
+        )
+        self.premium_product = Product.objects.create(
+            name='Premium Audio Test', base_price=1399, product_type='DIGITAL', tier_level='PREMIUM'
+        )
+
+    def test_allowed_features_by_tier_for_audio_upload_and_trim(self):
+        dep_basic = Deployment.objects.create(user=self.user.id, product=self.basic_product, slug='audio-feat-basic')
+        dep_std = Deployment.objects.create(user=self.user.id, product=self.standard_product, slug='audio-feat-std')
+        dep_prem = Deployment.objects.create(user=self.user.id, product=self.premium_product, slug='audio-feat-prem')
+
+        assert dep_basic.allowed_features['background_music'] is False
+        assert dep_basic.allowed_features['custom_audio_url'] is False
+        assert dep_basic.allowed_features['audio_trim'] is False
+
+        assert dep_std.allowed_features['background_music'] is True
+        assert dep_std.allowed_features['custom_audio_url'] is True
+        assert dep_std.allowed_features['audio_trim'] is False
+
+        assert dep_prem.allowed_features['background_music'] is True
+        assert dep_prem.allowed_features['custom_audio_url'] is True
+        assert dep_prem.allowed_features['audio_trim'] is True
+
+    def test_standard_can_enable_music_without_trim_but_cannot_trim(self):
+        dep_std = Deployment.objects.create(user=self.user.id, product=self.standard_product, slug='std-audio-trim')
+
+        # Standard sin recorte -> permitido
+        ok_res = self.client.patch(
+            f'/api/v1/deployments/{dep_std.id}/',
+            {
+                'custom_data': {
+                    'has_music': True,
+                    'audioUrl': 'https://media.invitazyon.online/deployments/std-audio-trim/song.mp3',
+                    'music': {
+                        'has_music': True,
+                        'audioUrl': 'https://media.invitazyon.online/deployments/std-audio-trim/song.mp3',
+                        'audioStartOffset': 0,
+                        'audioEndOffset': None,
+                    }
+                }
+            },
+            format='json'
+        )
+        assert ok_res.status_code == 200
+
+        # Standard intentando recorte (audioStartOffset > 0) -> 400
+        blocked_start = self.client.patch(
+            f'/api/v1/deployments/{dep_std.id}/',
+            {
+                'custom_data': {
+                    'has_music': True,
+                    'music': {'has_music': True, 'audioStartOffset': 35, 'audioEndOffset': None}
+                }
+            },
+            format='json'
+        )
+        assert blocked_start.status_code == 400
+        assert 'Premium' in str(blocked_start.data)
+
+        # Standard intentando definir audioEndOffset -> 400
+        blocked_end = self.client.patch(
+            f'/api/v1/deployments/{dep_std.id}/',
+            {
+                'custom_data': {
+                    'has_music': True,
+                    'music': {'has_music': True, 'audioStartOffset': 0, 'audioEndOffset': 60}
+                }
+            },
+            format='json'
+        )
+        assert blocked_end.status_code == 400
+
+    def test_premium_can_trim_and_validates_end_greater_than_start(self):
+        dep_prem = Deployment.objects.create(user=self.user.id, product=self.premium_product, slug='prem-audio-trim')
+
+        ok_res = self.client.patch(
+            f'/api/v1/deployments/{dep_prem.id}/',
+            {
+                'custom_data': {
+                    'has_music': True,
+                    'music': {
+                        'has_music': True,
+                        'audioUrl': 'https://media.invitazyon.online/deployments/prem-audio-trim/song.mp3',
+                        'audioStartOffset': 42.5,
+                        'audioEndOffset': 120.0,
+                    }
+                }
+            },
+            format='json'
+        )
+        assert ok_res.status_code == 200
+
+        bad_range = self.client.patch(
+            f'/api/v1/deployments/{dep_prem.id}/',
+            {
+                'custom_data': {
+                    'has_music': True,
+                    'music': {
+                        'has_music': True,
+                        'audioStartOffset': 80,
+                        'audioEndOffset': 40,
+                    }
+                }
+            },
+            format='json'
+        )
+        assert bad_range.status_code == 400
+
+    def test_upload_media_audio_validations_and_tier_gating(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        dep_basic = Deployment.objects.create(user=self.user.id, product=self.basic_product, slug='upload-audio-basic')
+        dep_std = Deployment.objects.create(user=self.user.id, product=self.standard_product, slug='upload-audio-std')
+
+        valid_mp3_bytes = b'ID3\x03\x00\x00\x00\x00\x00\x0f' + b'\x00' * 128
+        valid_m4a_bytes = b'\x00\x00\x00\x20ftypM4A \x00\x00\x00\x00' + b'\x00' * 128
+
+        # Plan BASIC bloqueado para subir audio (403)
+        res_basic = self.client.post(
+            f'/api/v1/deployments/{dep_basic.id}/upload-media/',
+            {'file': SimpleUploadedFile('boda.mp3', valid_mp3_bytes, content_type='audio/mpeg'), 'media_type': 'audio'},
+            format='multipart'
+        )
+        assert res_basic.status_code == 403
+
+        # Plan STANDARD sube MP3 válido correctamente
+        with mock.patch('django.core.files.storage.default_storage.save', return_value='deployments/upload-audio-std/abc.mp3') as mock_save, \
+             mock.patch('django.core.files.storage.default_storage.url', return_value='https://media.invitazyon.online/deployments/upload-audio-std/abc.mp3'):
+            res_mp3 = self.client.post(
+                f'/api/v1/deployments/{dep_std.id}/upload-media/',
+                {'file': SimpleUploadedFile('mi-cancion.mp3', valid_mp3_bytes, content_type='audio/mpeg'), 'media_type': 'audio'},
+                format='multipart'
+            )
+            assert res_mp3.status_code == 200
+            assert res_mp3.data['url'] == 'https://media.invitazyon.online/deployments/upload-audio-std/abc.mp3'
+            assert res_mp3.data['filename'] == 'mi-cancion.mp3'
+            saved_path = mock_save.call_args[0][0]
+            assert saved_path.startswith('deployments/upload-audio-std/')
+            assert '\\' not in saved_path
+
+        # Plan STANDARD sube M4A válido correctamente
+        with mock.patch('django.core.files.storage.default_storage.save', return_value='deployments/upload-audio-std/abc.m4a'), \
+             mock.patch('django.core.files.storage.default_storage.url', return_value='https://media.invitazyon.online/deployments/upload-audio-std/abc.m4a'):
+            res_m4a = self.client.post(
+                f'/api/v1/deployments/{dep_std.id}/upload-media/',
+                {'file': SimpleUploadedFile('coro.m4a', valid_m4a_bytes, content_type='audio/mp4'), 'media_type': 'audio'},
+                format='multipart'
+            )
+            assert res_m4a.status_code == 200
+
+        # Formato incompatible (.ogg) -> 400
+        res_ogg = self.client.post(
+            f'/api/v1/deployments/{dep_std.id}/upload-media/',
+            {'file': SimpleUploadedFile('nota.ogg', b'OggS\x00\x02' + b'\x00' * 32, content_type='audio/ogg'), 'media_type': 'audio'},
+            format='multipart'
+        )
+        assert res_ogg.status_code == 400
+
+        # Archivo disfrazado con extensión .mp3 pero contenido HTML -> 400
+        res_fake = self.client.post(
+            f'/api/v1/deployments/{dep_std.id}/upload-media/',
+            {'file': SimpleUploadedFile('fake.mp3', b'<html><script>alert(1)</script></html>', content_type='audio/mpeg'), 'media_type': 'audio'},
+            format='multipart'
+        )
+        assert res_fake.status_code == 400
+
+        # Audio mayor a 15 MB -> 400
+        oversized_bytes = valid_mp3_bytes + (b'\x00' * (15 * 1024 * 1024))
+        big_mp3 = SimpleUploadedFile('huge.mp3', oversized_bytes, content_type='audio/mpeg')
+        with mock.patch('django.core.files.storage.default_storage.save') as mock_save:
+            res_big = self.client.post(
+                f'/api/v1/deployments/{dep_std.id}/upload-media/',
+                {'file': big_mp3, 'media_type': 'audio'},
+                format='multipart'
+            )
+            assert res_big.status_code == 400
+            mock_save.assert_not_called()
+
+    def test_delete_media_supports_local_and_cloudflare_r2_urls_and_blocks_traversal(self):
+        dep = Deployment.objects.create(user=self.user.id, product=self.standard_product, slug='r2-delete-slug')
+
+        # 1. URL de Cloudflare R2 con custom domain (sin /media/)
+        with mock.patch('django.core.files.storage.default_storage.exists', return_value=True) as mock_exists, \
+             mock.patch('django.core.files.storage.default_storage.delete') as mock_delete:
+            res_r2 = self.client.delete(
+                f'/api/v1/deployments/{dep.id}/delete-media/',
+                {'url': 'https://media.invitazyon.online/deployments/r2-delete-slug/abc123.mp3'},
+                format='json'
+            )
+            assert res_r2.status_code == 200
+            mock_exists.assert_called_once_with('deployments/r2-delete-slug/abc123.mp3')
+            mock_delete.assert_called_once_with('deployments/r2-delete-slug/abc123.mp3')
+
+        # 2. URL local con /media/
+        with mock.patch('django.core.files.storage.default_storage.exists', return_value=True) as mock_exists, \
+             mock.patch('django.core.files.storage.default_storage.delete') as mock_delete:
+            res_local = self.client.delete(
+                f'/api/v1/deployments/{dep.id}/delete-media/',
+                {'url': 'http://localhost:8000/media/deployments/r2-delete-slug/local.mp3'},
+                format='json'
+            )
+            assert res_local.status_code == 200
+            mock_exists.assert_called_once_with('deployments/r2-delete-slug/local.mp3')
+            mock_delete.assert_called_once_with('deployments/r2-delete-slug/local.mp3')
+
+        # 3. Path traversal hacia otro deployment -> 403
+        res_traversal = self.client.delete(
+            f'/api/v1/deployments/{dep.id}/delete-media/',
+            {'url': 'https://media.invitazyon.online/deployments/r2-delete-slug/../otro-slug/secret.mp3'},
+            format='json'
+        )
+        assert res_traversal.status_code == 403
+
