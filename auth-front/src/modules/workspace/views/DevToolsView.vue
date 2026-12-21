@@ -140,7 +140,7 @@
                     log.log_type === 'DEPLOYMENT_STATE' ? 'badge-primary' : 'badge-warning'
                   ]">{{ log.log_type }}</span>
                 </td>
-                <td class="text-slate-650 text-xs font-semibold max-w-sm truncate">{{ log.message }}</td>
+                <td class="text-slate-600 text-xs font-semibold max-w-sm truncate">{{ log.message }}</td>
                 <td class="text-slate-600 text-xs font-mono">
                   {{ log.username || 'Sistema' }}
                   <span class="text-slate-400 block text-[10px]">ID: {{ log.user_id || 'N/A' }}</span>
