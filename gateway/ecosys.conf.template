@@ -5,6 +5,16 @@
 # se reemplazan dinámicamente durante el despliegue a partir de las variables del .env.
 
 # -------------------------------------------------------------------------
+# DETECCIÓN CURADA DE BOTS / CRAWLERS SOCIALES (OPEN GRAPH)
+# -------------------------------------------------------------------------
+# Nota: Solo tokens exclusivos de crawlers para evitar falsos positivos en
+# navegadores integrados (WebViews humanos de WhatsApp, FB/IG, LINE, etc.).
+map $http_user_agent $is_social_bot {
+    default 0;
+    ~*(facebookexternalhit|facebot|meta-externalagent|meta-externalfetcher|whatsapp|twitterbot|telegrambot|slackbot|discordbot|linkedinbot|applebot|pinterestbot|skypeuripreview|viber|vkshare|embedly|iframely|bingpreview|googlebot|google-inspectiontool|opengraph|linkpreview) 1;
+}
+
+# -------------------------------------------------------------------------
 # 1. FRONTEND: __DOMAIN_FRONT__
 # -------------------------------------------------------------------------
 server {
@@ -24,6 +34,66 @@ server {
     # Configuración de Logs
     access_log /var/log/nginx/front_access.log;
     error_log /var/log/nginx/front_error.log warn;
+
+    # Invitaciones públicas (/i/:slug) — bots reciben Open Graph desde Django
+    location ~ ^/i/([^/]+)/?$ {
+        error_page 418 = @og_invitation;
+        if ($is_social_bot) {
+            return 418;
+        }
+
+        proxy_pass http://auth-front:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # WebSocket support
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+
+    location @og_invitation {
+        rewrite ^/i/([^/]+)/?$ /api/v1/deployments/og/$1/ break;
+        proxy_pass http://invtzn-service-api:8000;
+        proxy_set_header Host __DOMAIN_INVTZN_API__;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Correlation-ID $request_id;
+    }
+
+    # Ficha de producto del catálogo (/catalog/:id) — bots reciben Open Graph
+    location ~ ^/catalog/([0-9]+)/?$ {
+        error_page 418 = @og_product;
+        if ($is_social_bot) {
+            return 418;
+        }
+
+        proxy_pass http://auth-front:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # WebSocket support
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+
+    location @og_product {
+        rewrite ^/catalog/([0-9]+)/?$ /api/v1/products/og/$1/ break;
+        proxy_pass http://invtzn-service-api:8000;
+        proxy_set_header Host __DOMAIN_INVTZN_API__;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Correlation-ID $request_id;
+    }
 
     location / {
         proxy_pass http://auth-front:8080;
