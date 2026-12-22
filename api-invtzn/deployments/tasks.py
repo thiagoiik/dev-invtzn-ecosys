@@ -100,13 +100,11 @@ def generate_og_card_task(deployment_id):
 
 def schedule_og_card_generation(deployment):
     """Encola de forma segura y no bloqueante la regeneración de tarjeta OG cuando corresponde."""
+    from .og_renderer import deployment_uses_brand_og
+
     if not deployment or not deployment.pk:
         return
-    is_eligible = bool(deployment.is_paid) or deployment.status in (
-        Deployment.StatusChoices.LIVE,
-        Deployment.StatusChoices.ACTIVE,
-    )
-    if not is_eligible:
+    if deployment_uses_brand_og(deployment):
         return
     try:
         generate_og_card_task.delay(deployment.id)

@@ -148,7 +148,43 @@ class DeploymentSerializer(serializers.ModelSerializer):
                         "El segundo final de recorte (audioEndOffset) debe ser mayor al segundo de inicio."
                     )
 
-            # 3. Validar metadatos Open Graph personalizados
+            # 3. Validar encuadre y estilo de tarjeta Open Graph (Standard y Premium)
+            og_framing = value.get('og_framing')
+            if og_framing is not None:
+                if not isinstance(og_framing, dict):
+                    raise serializers.ValidationError("El campo og_framing debe ser un objeto válido.")
+
+                valid_modes = {'auto', 'card_split', 'blur_fit', 'crop'}
+                raw_mode = og_framing.get('mode', 'auto')
+                if raw_mode not in valid_modes:
+                    raise serializers.ValidationError(
+                        "El modo de encuadre Open Graph debe ser auto, card_split, blur_fit o crop."
+                    )
+
+                def _parse_bounded_num(raw, field_name, low, high, default_val):
+                    if raw in (None, ''):
+                        return default_val
+                    try:
+                        num = float(raw)
+                    except (TypeError, ValueError):
+                        raise serializers.ValidationError(f"El campo og_framing.{field_name} debe ser numérico.")
+                    if not math.isfinite(num) or num < low or num > high:
+                        raise serializers.ValidationError(
+                            f"El campo og_framing.{field_name} debe estar entre {low} y {high}."
+                        )
+                    return num
+
+                fx = _parse_bounded_num(og_framing.get('x'), 'x', 0, 100, 50.0)
+                fy = _parse_bounded_num(og_framing.get('y'), 'y', 0, 100, 50.0)
+                fzoom = _parse_bounded_num(og_framing.get('zoom'), 'zoom', 100, 200, 100.0)
+
+                has_custom_framing = (raw_mode != 'auto') or (fx != 50.0) or (fy != 50.0) or (fzoom != 100.0)
+                if has_custom_framing and not allowed.get('og_framing'):
+                    raise serializers.ValidationError(
+                        "El encuadre y estilo de tarjeta Open Graph requiere plan Standard o Premium."
+                    )
+
+            # 4. Validar metadatos Open Graph personalizados (exclusivo Premium)
             has_custom_og = any(value.get(key) for key in ['og_title', 'og_description', 'og_image'])
             if has_custom_og and not allowed.get('custom_og'):
                 raise serializers.ValidationError("La personalización de metadatos Open Graph requiere plan Premium.")

@@ -79,6 +79,7 @@ class Deployment(models.Model):
             'countdown_timer': False,
             'timeline': False,
             'custom_theme': False,
+            'og_framing': False,
             'custom_og': False,
             'gift_table': False,
             'photo_carousel': False,
@@ -98,6 +99,7 @@ class Deployment(models.Model):
                 'countdown_timer': True,
                 'timeline': True,
                 'custom_theme': True,
+                'og_framing': True,
                 'custom_og': True,
                 'gift_table': True,
                 'photo_carousel': True,
@@ -110,6 +112,7 @@ class Deployment(models.Model):
                 'countdown_timer': True,
                 'timeline': False,
                 'custom_theme': True,
+                'og_framing': True,
                 'custom_og': False,
                 'gift_table': False,
                 'photo_carousel': False,
@@ -122,6 +125,7 @@ class Deployment(models.Model):
                 'countdown_timer': False,
                 'timeline': False,
                 'custom_theme': True,
+                'og_framing': False,
                 'custom_og': False,
             })
 
