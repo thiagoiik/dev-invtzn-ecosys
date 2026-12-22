@@ -1239,12 +1239,31 @@
           </div>
 
           <!-- TAB SEO/OG -->
-          <div v-if="activeTab === 'og'" class="tab-content fade-in">
-            <!-- Feature Switch with Lock Option -->
+          <div v-if="activeTab === 'og'" class="tab-content fade-in space-y-5">
+            <!-- Bloque 1: Encuadre y Vista Previa Multiplataforma (Standard y Premium) -->
+            <SocialPreviewCard
+              v-model:framing="localConfig.og_framing"
+              :og-title="localConfig.og_title"
+              :og-description="localConfig.og_description"
+              :og-image="localConfig.og_image"
+              :cover-title="localConfig.cover.title"
+              :cover-subtitle="localConfig.cover.subtitle"
+              :cover-date="localConfig.cover.date"
+              :cover-image="localConfig.cover.posterUrl || localConfig.cover.coverPhoto"
+              :slug="deploymentSlug"
+              :status="deploymentStatus"
+              :is-paid="deploymentIsPaid"
+              :allow-framing="allowedFeatures.og_framing"
+              :allow-custom-og="allowedFeatures.custom_og"
+              :show-upgrade-cta="true"
+              @upgrade="showUpgradeModal = true"
+            />
+
+            <!-- Bloque 2: Metadatos e Imagen Personalizada (Exclusivo Premium) -->
             <div class="switch-container">
               <label class="switch-label">
                 <span class="flex items-center gap-2">
-                  ⚙️ Metadatos Open Graph
+                  ⚙️ Textos e Imagen Dedicada Open Graph
                   <span v-if="!allowedFeatures.custom_og" class="badge-lock">PREMIUM 👑</span>
                 </span>
               </label>
@@ -1253,7 +1272,7 @@
             <!-- Upgrade Block Overlay -->
             <div v-if="!allowedFeatures.custom_og" class="upgrade-block-overlay">
               <div class="lock-icon">🔒</div>
-              <p class="lock-text">La personalización de metadatos para redes sociales requiere un plan <strong>Premium</strong>.</p>
+              <p class="lock-text">Sobrescribir manualmente título, descripción e imagen propia para redes requiere un plan <strong>Premium</strong>.</p>
               <button @click="showUpgradeModal = true" class="upgrade-btn">🔓 Desbloquear con Pase Premium</button>
             </div>
 
@@ -1293,7 +1312,7 @@
                   <div class="flex items-center gap-2">
                     <input 
                       type="file" 
-                      accept="image/*" 
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" 
                       @change="uploadOgImage" 
                       class="file-input file-input-bordered file-input-sm w-full max-w-xs"
                       :disabled="!allowedFeatures.custom_og || isUploadingOg"
@@ -1303,25 +1322,6 @@
                 </div>
                 <span class="help-text">Puedes pegar una URL o subir tu propia imagen (recomendado: 1200x630px).</span>
               </div>
-            </div>
-
-            <!-- Live Preview Multiplataforma (WhatsApp, iMessage, Facebook, X) -->
-            <div class="mt-6">
-              <SocialPreviewCard
-                :og-title="localConfig.og_title"
-                :og-description="localConfig.og_description"
-                :og-image="localConfig.og_image"
-                :cover-title="localConfig.cover.title"
-                :cover-subtitle="localConfig.cover.subtitle"
-                :cover-date="localConfig.cover.date"
-                :cover-image="localConfig.cover.posterUrl || localConfig.cover.coverPhoto"
-                :background-position-x="localConfig.cover.backgroundPositionX ?? 50"
-                :background-position-y="localConfig.cover.backgroundPositionY ?? 50"
-                :slug="deploymentSlug"
-                :status="deploymentStatus"
-                :is-paid="deploymentIsPaid"
-                :allow-custom-og="allowedFeatures.custom_og"
-              />
             </div>
           </div>
 
@@ -2445,6 +2445,7 @@ const allowedFeatures = ref({
   countdown_timer: false,
   timeline: false,
   custom_theme: false,
+  og_framing: false,
   custom_og: false,
   gift_table: false,
   photo_carousel: false,
@@ -2547,6 +2548,12 @@ const localConfig = ref({
   og_title: '',
   og_description: '',
   og_image: '',
+  og_framing: {
+    mode: 'auto',
+    x: 50,
+    y: 50,
+    zoom: 100
+  },
   envelope_type: null,
   envelope: null,
   has_gift_table: false,
@@ -2606,6 +2613,7 @@ onMounted(async () => {
           countdown_timer: true,
           timeline: true,
           custom_theme: true,
+          og_framing: true,
           custom_og: true,
           gift_table: true,
           photo_carousel: true,
@@ -2684,6 +2692,14 @@ onMounted(async () => {
         localConfig.value.og_title = custom.og_title ?? '';
         localConfig.value.og_description = custom.og_description ?? '';
         localConfig.value.og_image = custom.og_image ?? '';
+        if (custom.og_framing && typeof custom.og_framing === 'object') {
+          localConfig.value.og_framing = {
+            mode: custom.og_framing.mode || 'auto',
+            x: custom.og_framing.x ?? 50,
+            y: custom.og_framing.y ?? 50,
+            zoom: custom.og_framing.zoom ?? 100
+          };
+        }
         localConfig.value.envelope_type = custom.envelope_type ?? custom.envelope ?? null;
         localConfig.value.envelope = custom.envelope_type ?? custom.envelope ?? null;
 

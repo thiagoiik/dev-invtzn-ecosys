@@ -297,4 +297,46 @@ describe('StudioView.vue', () => {
     expect(wrapper.find('[data-testid="audio-trim-premium-lock"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="test-envelope-audio-btn"]').exists()).toBe(true);
   });
+
+  it('habilita el encuadre interactivo de Open Graph desde plan STANDARD y actualiza localConfig.og_framing', async () => {
+    mockUserRole = 'CLIENT';
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        slug: 'boda-std-og',
+        status: 'LIVE',
+        is_paid: true,
+        product_tier: 'STANDARD',
+        allowed_features: {
+          og_framing: true,
+          custom_og: false
+        },
+        custom_data: {
+          cover: {
+            title: 'Valeria & Román',
+            coverPhoto: 'https://media.invitazyon.online/deployments/boda-std-og/vertical.jpg'
+          },
+          og_framing: {
+            mode: 'card_split',
+            x: 50,
+            y: 40,
+            zoom: 110
+          }
+        }
+      }
+    });
+
+    const wrapper = mount(StudioView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapper.vm.$nextTick();
+
+    wrapper.vm.activeTab = 'og';
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('[data-testid="og-framing-controls"]').exists()).toBe(true);
+    expect(wrapper.vm.localConfig.og_framing).toEqual({ mode: 'card_split', x: 50, y: 40, zoom: 110 });
+
+    await wrapper.find('[data-testid="og-framing-mode-blur_fit"]').trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.localConfig.og_framing.mode).toBe('blur_fit');
+  });
 });

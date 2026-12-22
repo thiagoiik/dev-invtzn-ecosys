@@ -230,13 +230,39 @@ describe('CatalogFormView.vue', () => {
     expect(wrapperPrem.find('[data-testid="waveform-track"]').exists()).toBe(true);
   });
 
-  it('bloquea la personalización manual de Open Graph cuando custom_og es false y la habilita en PREMIUM', async () => {
+  it('respeta los niveles de Open Graph por plan: BASIC banner, STANDARD encuadre y PREMIUM personalización completa', async () => {
+    // 1. BASIC: banner de marca, sin encuadre ni campos manuales
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        status: 'LIVE',
+        is_paid: true,
+        slug: 'cat-og-basic',
+        allowed_features: {
+          og_framing: false,
+          custom_og: false
+        },
+        custom_data: {
+          cover: { title: 'Boda Básica' }
+        }
+      }
+    });
+
+    const wrapperBasic = mount(CatalogFormView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapperBasic.vm.$nextTick();
+
+    expect(wrapperBasic.find('[data-testid="og-framing-upgrade-lock"]').exists()).toBe(true);
+    expect(wrapperBasic.find('[data-testid="og-framing-controls"]').exists()).toBe(false);
+    expect(wrapperBasic.find('[data-testid="catalog-og-fields"]').exists()).toBe(false);
+
+    // 2. STANDARD: habilita encuadre interactivo, bloquea campos manuales
     builderService.getDeployment.mockResolvedValueOnce({
       data: {
         status: 'LIVE',
         is_paid: true,
         slug: 'cat-og-std',
         allowed_features: {
+          og_framing: true,
           custom_og: false
         },
         custom_data: {
@@ -249,16 +275,18 @@ describe('CatalogFormView.vue', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
     await wrapperStd.vm.$nextTick();
 
+    expect(wrapperStd.find('[data-testid="og-framing-controls"]').exists()).toBe(true);
     expect(wrapperStd.find('[data-testid="catalog-og-lock"]').exists()).toBe(true);
     expect(wrapperStd.find('[data-testid="catalog-og-fields"]').exists()).toBe(false);
-    expect(wrapperStd.find('[data-testid="social-preview-card"]').exists()).toBe(true);
 
+    // 3. PREMIUM: encuadre + textos e imagen dedicada
     builderService.getDeployment.mockResolvedValueOnce({
       data: {
         status: 'LIVE',
         is_paid: true,
         slug: 'cat-og-prem',
         allowed_features: {
+          og_framing: true,
           custom_og: true
         },
         custom_data: {
@@ -272,6 +300,7 @@ describe('CatalogFormView.vue', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
     await wrapperPrem.vm.$nextTick();
 
+    expect(wrapperPrem.find('[data-testid="og-framing-controls"]').exists()).toBe(true);
     expect(wrapperPrem.find('[data-testid="catalog-og-lock"]').exists()).toBe(false);
     expect(wrapperPrem.find('[data-testid="catalog-og-fields"]').exists()).toBe(true);
     expect(wrapperPrem.find('[data-testid="catalog-og-file-input"]').exists()).toBe(true);

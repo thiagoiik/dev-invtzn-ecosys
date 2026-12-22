@@ -1088,7 +1088,7 @@ class TestOpenGraphPipelineAndCatalog:
     def test_static_fallback_uses_api_origin_and_rejects_svg_and_video(self):
         dep = Deployment.objects.create(
             user=self.user.id,
-            product=self.basic_product,
+            product=self.standard_product,
             status=Deployment.StatusChoices.LIVE,
             is_paid=True,
             slug='svg-fallback-og',
@@ -1271,5 +1271,122 @@ class TestOpenGraphPipelineAndCatalog:
         assert '$799 MXN' in html
         assert 'https://media.invitazyon.online/deployments/tpl-jardin-oro/hero.jpg' in html
         assert f'property="og:url" content="https://app.invitazyon.online/catalog/{product.id}"' in html
+
+    def test_basic_live_deployment_keeps_brand_banner_and_gates_og_framing(self):
+        from deployments.og_renderer import generate_og_image_for_deployment
+
+        dep_basic = Deployment.objects.create(
+            user=self.user.id,
+            product=self.basic_product,
+            status=Deployment.StatusChoices.LIVE,
+            is_paid=True,
+            slug='basic-live-brand-og',
+            custom_data={
+                'cover': {
+                    'title': 'Boda Basica',
+                    'coverPhoto': 'https://media.invitazyon.online/deployments/basic/foto.jpg',
+                }
+            },
+        )
+        # Incluso LIVE, BASIC mantiene el banner oficial de marca Invitazyon
+        res = self.client.get(
+            f'/api/v1/deployments/og/{dep_basic.slug}/',
+            HTTP_HOST='api.invtzn.local',
+            HTTP_X_FORWARDED_HOST='app.invitazyon.online',
+            HTTP_X_FORWARDED_PROTO='https',
+        )
+        assert res.status_code == 200
+        html = res.content.decode('utf-8')
+        assert 'Invitación: Boda Basica' in html
+        assert 'og-free-banner.jpg' in html
+        assert generate_og_image_for_deployment(dep_basic) is None
+
+        # Validación de permisos en PATCH: BASIC rechaza og_framing personalizado, permite default auto
+        self.client.force_authenticate(user=self.user)
+        res_default = self.client.patch(
+            f'/api/v1/deployments/{dep_basic.id}/',
+            {'custom_data': {'og_framing': {'mode': 'auto', 'x': 50, 'y': 50, 'zoom': 100}}},
+            format='json',
+        )
+        assert res_default.status_code == 200
+
+        res_blocked = self.client.patch(
+            f'/api/v1/deployments/{dep_basic.id}/',
+            {'custom_data': {'og_framing': {'mode': 'blur_fit', 'x': 50, 'y': 30, 'zoom': 120}}},
+            format='json',
+        )
+        assert res_blocked.status_code == 400
+
+        # STANDARD sí puede guardar encuadre personalizado y elegir los 3 modos
+        dep_std = Deployment.objects.create(
+            user=self.user.id,
+            product=self.standard_product,
+            status=Deployment.StatusChoices.LIVE,
+            is_paid=True,
+            slug='std-framing-ok',
+        )
+        res_std = self.client.patch(
+            f'/api/v1/deployments/{dep_std.id}/',
+            {'custom_data': {'og_framing': {'mode': 'card_split', 'x': 42, 'y': 28, 'zoom': 135}}},
+            format='json',
+        )
+        assert res_std.status_code == 200
+        dep_std.refresh_from_db()
+        assert dep_std.custom_data['og_framing']['mode'] == 'card_split'
+        assert dep_std.custom_data['og_framing']['zoom'] == 135
+
+    def test_pillow_og_framing_modes_and_vertical_auto_card_split(self):
+        import io
+        from PIL import Image
+        from deployments.og_renderer import (
+            MAX_OG_BYTES,
+            compute_og_source_signature,
+            render_og_jpeg_bytes,
+            resolve_effective_framing_mode,
+        )
+
+        # Vertical 9:16 -> card_split por defecto; Horizontal 16:9 -> crop
+        assert resolve_effective_framing_mode('auto', 1080, 1920) == 'card_split'
+        assert resolve_effective_framing_mode('auto', 1600, 900) == 'crop'
+        assert resolve_effective_framing_mode('blur_fit', 1080, 1920) == 'blur_fit'
+
+        # Foto vertical 9:16 simulada
+        raw_img = Image.new('RGB', (1080, 1920), color=(90, 110, 150))
+        buf = io.BytesIO()
+        raw_img.save(buf, format='JPEG', quality=85)
+        src_bytes = buf.getvalue()
+
+        for mode in ('auto', 'card_split', 'blur_fit', 'crop'):
+            out = render_og_jpeg_bytes(
+                source_bytes=src_bytes,
+                mode=mode,
+                pos_x=35,
+                pos_y=25,
+                zoom=130,
+                title='Valeria & Roman',
+                subtitle='Un Momento Especial',
+                date_str='3 de Octubre 2026',
+            )
+            assert len(out) <= MAX_OG_BYTES
+            with Image.open(io.BytesIO(out)) as rendered:
+                assert rendered.format == 'JPEG'
+                assert rendered.size == (1200, 630)
+
+        # Cambiar og_framing debe cambiar la firma para invalidar caché en R2
+        dep = Deployment.objects.create(
+            user=self.user.id,
+            product=self.standard_product,
+            status=Deployment.StatusChoices.LIVE,
+            is_paid=True,
+            slug='sig-framing-change',
+            custom_data={
+                'cover': {'title': 'Valeria & Roman', 'coverPhoto': 'https://media.invitazyon.online/a.jpg'},
+                'og_framing': {'mode': 'card_split', 'x': 50, 'y': 50, 'zoom': 100},
+            },
+        )
+        sig1, _ = compute_og_source_signature(dep)
+        dep.custom_data['og_framing'] = {'mode': 'blur_fit', 'x': 50, 'y': 20, 'zoom': 125}
+        sig2, _ = compute_og_source_signature(dep)
+        assert sig1 != sig2
 
 
