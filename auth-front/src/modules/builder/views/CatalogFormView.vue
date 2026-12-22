@@ -428,18 +428,36 @@
                 v-if="!allowedFeatures.custom_og"
                 class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300"
               >
-                PREMIUM 👑
+                {{ allowedFeatures.og_framing ? 'TEXTOS PREMIUM 👑' : 'DESDE STANDARD' }}
               </span>
             </div>
+
+            <SocialPreviewCard
+              v-model:framing="localConfig.og_framing"
+              :og-title="localConfig.og_title"
+              :og-description="localConfig.og_description"
+              :og-image="localConfig.og_image"
+              :cover-title="localConfig.cover.title"
+              :cover-subtitle="localConfig.cover.subtitle"
+              :cover-date="localConfig.cover.date"
+              :cover-image="localConfig.cover.posterUrl || localConfig.cover.coverPhoto"
+              :slug="deploymentSlug"
+              :status="deploymentStatus"
+              :is-paid="deploymentIsPaid"
+              :allow-framing="allowedFeatures.og_framing"
+              :allow-custom-og="allowedFeatures.custom_og"
+            />
 
             <div
               v-if="!allowedFeatures.custom_og"
               data-testid="catalog-og-lock"
               class="p-4 rounded-2xl bg-slate-900/70 border border-amber-500/30 text-xs text-slate-300 space-y-1.5"
             >
-              <p class="font-bold text-amber-300">🔒 Personalización manual disponible en Plan Premium</p>
+              <p class="font-bold text-amber-300">🔒 Personalización manual de textos e imagen disponible en Plan Premium</p>
               <p class="text-slate-400 leading-relaxed">
-                Al publicar tu invitación, WhatsApp, Facebook e iMessage mostrarán automáticamente el título, fecha y foto de tu portada optimizados a 1200×630.
+                {{ allowedFeatures.og_framing
+                  ? 'Con tu plan Standard ya puedes ajustar el estilo y encuadre de tu portada arriba. En Premium podrás además personalizar título, descripción e imagen dedicada.'
+                  : 'En plan Básico se muestra el banner oficial de Invitazyon. Desde Standard podrás usar y encuadrar tu portada en WhatsApp.' }}
               </p>
             </div>
 
@@ -473,20 +491,6 @@
                 <span class="text-[11px] text-slate-400">JPG, PNG o WebP. Se optimiza automáticamente a 1200×630 (&lt;220 KB) para WhatsApp.</span>
               </div>
             </div>
-
-            <SocialPreviewCard
-              :og-title="localConfig.og_title"
-              :og-description="localConfig.og_description"
-              :og-image="localConfig.og_image"
-              :cover-title="localConfig.cover.title"
-              :cover-subtitle="localConfig.cover.subtitle"
-              :cover-date="localConfig.cover.date"
-              :cover-image="localConfig.cover.posterUrl || localConfig.cover.coverPhoto"
-              :slug="deploymentSlug"
-              :status="deploymentStatus"
-              :is-paid="deploymentIsPaid"
-              :allow-custom-og="allowedFeatures.custom_og"
-            />
           </div>
 
           <!-- SECTION 8: COMPLETION STATUS (Client A completion checker) -->
@@ -568,6 +572,7 @@ const allowedFeatures = ref({
   background_music: false,
   custom_audio_url: false,
   audio_trim: false,
+  og_framing: false,
   custom_og: false
 });
 
@@ -627,6 +632,12 @@ const localConfig = ref({
   og_title: '',
   og_description: '',
   og_image: '',
+  og_framing: {
+    mode: 'auto',
+    x: 50,
+    y: 50,
+    zoom: 100
+  },
   envelope_type: null,
   envelope: null,
   is_catalog_complete: false,
@@ -819,6 +830,7 @@ const loadData = async () => {
           background_music: true,
           custom_audio_url: true,
           audio_trim: true,
+          og_framing: true,
           custom_og: true
         };
       } else if (res.data.allowed_features) {
@@ -864,6 +876,14 @@ const loadData = async () => {
         localConfig.value.og_title = custom.og_title ?? '';
         localConfig.value.og_description = custom.og_description ?? '';
         localConfig.value.og_image = custom.og_image ?? '';
+        if (custom.og_framing && typeof custom.og_framing === 'object') {
+          localConfig.value.og_framing = {
+            mode: custom.og_framing.mode || 'auto',
+            x: custom.og_framing.x ?? 50,
+            y: custom.og_framing.y ?? 50,
+            zoom: custom.og_framing.zoom ?? 100
+          };
+        }
         localConfig.value.envelope_type = custom.envelope_type ?? null;
         localConfig.value.is_catalog_complete = custom.is_catalog_complete ?? false;
       }
