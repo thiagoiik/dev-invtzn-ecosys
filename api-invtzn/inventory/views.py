@@ -1,4 +1,5 @@
-from django.shortcuts import render
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, render
 from rest_framework import viewsets, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -11,6 +12,82 @@ class ProductViewSet(viewsets.ModelViewSet):
     serializer_class = ProductSerializer
     # La tienda es pública (para ver), pero solo el Admin crea productos
     permission_classes = [permissions.AllowAny]
+
+    @action(detail=False, methods=['get'], permission_classes=[permissions.AllowAny], url_path='og/(?P<product_id>[0-9]+)')
+    def open_graph(self, request, product_id=None):
+        from deployments.og_renderer import (
+            OG_HEIGHT,
+            OG_WIDTH,
+            absolutize_url,
+            build_og_html,
+            extract_cover_config,
+            guess_image_mime,
+            is_valid_og_image_url,
+            resolve_origins,
+        )
+        from deployments.models import Deployment
+        from .models import DesignTemplate
+
+        product = get_object_or_404(Product, pk=product_id, is_active=True)
+        frontend_base, api_base = resolve_origins(request)
+        canonical_url = f"{frontend_base}/catalog/{product.id}"
+
+        tier_labels = {
+            Product.TierLevel.BASIC: 'Plan Básico',
+            Product.TierLevel.STANDARD: 'Plan Standard',
+            Product.TierLevel.PREMIUM: 'Plan Premium',
+        }
+        tier_label = tier_labels.get(product.tier_level, product.tier_level)
+        price_val = float(product.base_price or 0)
+        price_label = 'Gratis' if price_val <= 0 else f"${price_val:,.0f} MXN"
+
+        title = f"{product.name} · Invitazyon"
+        base_desc = (product.description or '').strip()
+        if base_desc:
+            description = f"{base_desc[:140]} · {tier_label} ({price_label})"
+        else:
+            description = f"Personaliza esta invitación digital interactiva ({tier_label} · {price_label}) en Invitazyon."
+
+        image_url = ''
+        if product.template_slug:
+            template = DesignTemplate.objects.filter(slug=product.template_slug, is_active=True).first()
+            if template and is_valid_og_image_url(template.thumbnail_url):
+                image_url = template.thumbnail_url.strip()
+
+            if not image_url:
+                dep = Deployment.objects.filter(slug=product.template_slug).first()
+                if dep and isinstance(dep.custom_data, dict):
+                    cover = extract_cover_config(dep.custom_data)
+                    for candidate in (
+                        dep.custom_data.get('_og_cached_image'),
+                        dep.custom_data.get('og_image'),
+                        cover.get('posterUrl'),
+                        cover.get('coverPhoto'),
+                    ):
+                        if is_valid_og_image_url(candidate):
+                            image_url = candidate.strip()
+                            break
+
+        if not image_url:
+            image_url = f"{api_base}/static/deployments/og-free-banner.jpg"
+        else:
+            image_url = absolutize_url(image_url, frontend_base=frontend_base, api_base=api_base)
+
+        html = build_og_html(
+            title=title,
+            description=description,
+            image_url=image_url,
+            canonical_url=canonical_url,
+            image_width=OG_WIDTH,
+            image_height=OG_HEIGHT,
+            image_type=guess_image_mime(image_url),
+            robots='index, follow',
+            cta_label='Ver plantilla en catálogo',
+        )
+        response = HttpResponse(html, content_type="text/html; charset=utf-8")
+        response['Cache-Control'] = 'public, max-age=300, s-maxage=600'
+        response['Vary'] = 'User-Agent'
+        return response
 
 class StoreViewSet(viewsets.ModelViewSet):
     serializer_class = StoreSerializer

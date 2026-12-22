@@ -79,3 +79,38 @@ def record_metric_task(deployment_id, metric_type, ip_address, user_agent):
         logger.error(f"Error al crear DeploymentMetric: {e}")
         return False
 
+
+@shared_task(name='deployments.tasks.generate_og_card_task')
+def generate_og_card_task(deployment_id):
+    """Genera en segundo plano la tarjeta OG 1200x630 optimizada y la almacena en R2/default_storage."""
+    from .og_renderer import generate_og_image_for_deployment
+
+    try:
+        deployment = Deployment.objects.select_related('product').get(id=deployment_id)
+    except Deployment.DoesNotExist:
+        logger.warning(f"Deployment {deployment_id} no encontrado para generación de tarjeta OG.")
+        return None
+
+    try:
+        return generate_og_image_for_deployment(deployment)
+    except Exception as exc:
+        logger.warning(f"Error generando tarjeta OG para deployment {deployment_id}: {exc}")
+        return None
+
+
+def schedule_og_card_generation(deployment):
+    """Encola de forma segura y no bloqueante la regeneración de tarjeta OG cuando corresponde."""
+    if not deployment or not deployment.pk:
+        return
+    is_eligible = bool(deployment.is_paid) or deployment.status in (
+        Deployment.StatusChoices.LIVE,
+        Deployment.StatusChoices.ACTIVE,
+    )
+    if not is_eligible:
+        return
+    try:
+        generate_og_card_task.delay(deployment.id)
+    except Exception as exc:
+        logger.warning(f"No se pudo encolar generate_og_card_task para deployment {deployment.id}: {exc}")
+
+

@@ -81,6 +81,28 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             
         serializer.save(user=user_id)
 
+    def perform_update(self, serializer):
+        existing_data = serializer.instance.custom_data if isinstance(serializer.instance.custom_data, dict) else {}
+        incoming_data = serializer.validated_data.get('custom_data')
+
+        # Preservar metadatos internos de caché OG (_og_cached_*) que el frontend no reenvía
+        if isinstance(incoming_data, dict):
+            merged_data = dict(incoming_data)
+            for internal_key in ('_og_cached_image', '_og_cached_hash'):
+                if internal_key not in merged_data and internal_key in existing_data:
+                    merged_data[internal_key] = existing_data[internal_key]
+            deployment = serializer.save(custom_data=merged_data)
+        else:
+            deployment = serializer.save()
+
+        from .og_renderer import compute_og_source_signature
+        from .tasks import schedule_og_card_generation
+
+        new_sig, _ = compute_og_source_signature(deployment)
+        current_cached_hash = (deployment.custom_data or {}).get('_og_cached_hash') if isinstance(deployment.custom_data, dict) else None
+        if new_sig != current_cached_hash:
+            schedule_og_card_generation(deployment)
+
     @action(detail=False, methods=['get'], permission_classes=[AllowAny], url_path='slug/(?P<slug>[^/.]+)')
     def public_by_slug(self, request, slug=None):
         deployment = get_object_or_404(Deployment, slug=slug)
@@ -168,113 +190,25 @@ class DeploymentViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], permission_classes=[AllowAny], url_path='og/(?P<slug>[^/.]+)')
     def open_graph(self, request, slug=None):
         from django.http import HttpResponse
-        
-        deployment = get_object_or_404(Deployment, slug=slug)
-        custom_data = deployment.custom_data or {}
-        
-        is_paid = deployment.is_paid
-        
-        title = "Te invitamos a nuestro evento especial"
-        description = "Acompáñanos en este día tan importante. ¡Haz clic para ver todos los detalles!"
-        
-        host = request.META.get('HTTP_X_FORWARDED_HOST') or request.get_host()
-        protocol = "https" if "localhost" not in host and "127.0.0.1" not in host else "http"
-        base_url = f"{protocol}://{host}"
-        
-        image_url = f"{base_url}/static/deployments/og-free-banner.png"
-        
-        if is_paid:
-            title = custom_data.get('og_title')
-            description = custom_data.get('og_description')
-            image_url = custom_data.get('og_image')
-            
-            if not title:
-                cover_config = {}
-                if isinstance(custom_data.get('blocks'), list):
-                    for block in custom_data['blocks']:
-                        if block.get('type') == 'CoverBlock':
-                            cover_config = block.get('config', {})
-                            break
-                else:
-                    cover_config = custom_data.get('cover', {})
-                
-                title = cover_config.get('title') or custom_data.get('event_title') or f"Invitación de {deployment.slug}"
-                
-            if not description:
-                cover_config = {}
-                if isinstance(custom_data.get('blocks'), list):
-                    for block in custom_data['blocks']:
-                        if block.get('type') == 'CoverBlock':
-                            cover_config = block.get('config', {})
-                            break
-                else:
-                    cover_config = custom_data.get('cover', {})
-                
-                description = cover_config.get('subtitle') or custom_data.get('event_description') or "¡Te invitamos a celebrar con nosotros!"
-            
-            if not image_url:
-                cover_config = {}
-                if isinstance(custom_data.get('blocks'), list):
-                    for block in custom_data['blocks']:
-                        if block.get('type') == 'CoverBlock':
-                            cover_config = block.get('config', {})
-                            break
-                else:
-                    cover_config = custom_data.get('cover', {})
-                
-                raw_image = cover_config.get('posterUrl') or cover_config.get('coverPhoto')
-                if raw_image and not any(raw_image.lower().endswith(ext) for ext in ['.mp4', '.webm', '.mov', '.ogg']):
-                    image_url = raw_image
-                else:
-                    image_url = f"{base_url}/static/deployments/og-premium-card.png"
-        else:
-            cover_config = {}
-            if isinstance(custom_data.get('blocks'), list):
-                for block in custom_data['blocks']:
-                    if block.get('type') == 'CoverBlock':
-                        cover_config = block.get('config', {})
-                        break
-            else:
-                cover_config = custom_data.get('cover', {})
-            
-            event_title = cover_config.get('title') or custom_data.get('event_title') or "Boda Especial"
-            title = f"Invitación: {event_title}"
-            description = "Crea tus propias invitaciones digitales interactivas premium en Invitazyon.online"
-        
-        if image_url and not image_url.startswith('http://') and not image_url.startswith('https://'):
-            if image_url.startswith('/'):
-                image_url = f"{base_url}{image_url}"
-            else:
-                image_url = f"{base_url}/{image_url}"
+        from .og_renderer import build_og_html, resolve_deployment_og_metadata
 
-        canonical_url = f"{base_url}/i/{slug}"
-        
-        html = f"""<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <title>{title}</title>
-    <meta property="og:title" content="{title}">
-    <meta property="og:description" content="{description}">
-    <meta property="og:image" content="{image_url}">
-    <meta property="og:url" content="{canonical_url}">
-    <meta property="og:type" content="article">
-    <meta property="og:site_name" content="Invitazyon">
-    
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{title}">
-    <meta name="twitter:description" content="{description}">
-    <meta name="twitter:image" content="{image_url}">
-    
-    <meta name="robots" content="noindex, nofollow">
-</head>
-<body>
-    <h1>{title}</h1>
-    <p>{description}</p>
-    <img src="{image_url}" alt="Banner de Invitación">
-</body>
-</html>"""
-        return HttpResponse(html, content_type="text/html; charset=utf-8")
+        deployment = get_object_or_404(Deployment.objects.select_related('product'), slug=slug)
+        guest_name = request.query_params.get('para') or request.query_params.get('invitado') or ''
+        meta = resolve_deployment_og_metadata(deployment, request, guest_name=guest_name)
+
+        html = build_og_html(
+            title=meta['title'],
+            description=meta['description'],
+            image_url=meta['image_url'],
+            canonical_url=meta['canonical_url'],
+            image_width=meta['image_width'],
+            image_height=meta['image_height'],
+            image_type=meta['image_type'],
+        )
+        response = HttpResponse(html, content_type="text/html; charset=utf-8")
+        response['Cache-Control'] = 'public, max-age=300, s-maxage=600'
+        response['Vary'] = 'User-Agent'
+        return response
 
     @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated], url_path='metrics')
     def get_metrics(self, request, pk=None):
@@ -515,6 +449,9 @@ class DeploymentViewSet(viewsets.ModelViewSet):
         deployment.status = Deployment.StatusChoices.LIVE
         deployment.is_paid = True
         deployment.save()
+
+        from .tasks import schedule_og_card_generation
+        schedule_og_card_generation(deployment)
         
         return Response({
             'success': 'Invitación de plan básico activada exitosamente con tu reseña.',
@@ -546,6 +483,9 @@ class DeploymentViewSet(viewsets.ModelViewSet):
         deployment.slug = slug
         deployment.status = Deployment.StatusChoices.ACTIVE
         deployment.save()
+
+        from .tasks import schedule_og_card_generation
+        schedule_og_card_generation(deployment)
         
         # 3. Analizar automáticamente el tier_level en base a custom_data
         custom_data = deployment.custom_data or {}
@@ -742,6 +682,25 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             if not self._has_valid_audio_signature(file_obj, ext):
                 return Response(
                     {'error': 'El archivo no parece ser un audio válido (.mp3, .m4a o .aac).'},
+                    status=400
+                )
+
+        if requested_type == 'og_image':
+            ALLOWED_OG_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
+            MAX_OG_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB entrada (Pillow optimiza a <220 KB)
+            if not has_role and not deployment.allowed_features.get('custom_og'):
+                return Response(
+                    {'error': 'La personalización de imagen Open Graph requiere plan Premium.'},
+                    status=403
+                )
+            if ext not in ALLOWED_OG_EXTENSIONS:
+                return Response(
+                    {'error': 'Formato no compatible para redes sociales. Sube una imagen .jpg, .png o .webp.'},
+                    status=400
+                )
+            if file_obj.size > MAX_OG_UPLOAD_BYTES:
+                return Response(
+                    {'error': 'La imagen supera el límite máximo de 15 MB.'},
                     status=400
                 )
 

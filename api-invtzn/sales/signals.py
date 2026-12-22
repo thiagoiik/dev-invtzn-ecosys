@@ -46,6 +46,11 @@ def activate_deployment_on_payment(sender, instance, created, **kwargs):
             if modified:
                 deployment.save()
                 print(f"DEBUG: Deployment {deployment.id} activado y actualizado por pago de Orden {instance.id}")
+                try:
+                    from deployments.tasks import schedule_og_card_generation
+                    schedule_og_card_generation(deployment)
+                except Exception:
+                    pass
 
             # Registrar log del cambio de estado del Deployment (DB + Loki)
             record_activity(

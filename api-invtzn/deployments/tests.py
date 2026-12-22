@@ -84,9 +84,15 @@ class TestDeployments:
         html = response.content.decode('utf-8')
         assert 'og:title' in html
         assert 'Invitación: Boda de Laura y Carlos' in html
-        assert 'og-free-banner.png' in html
+        assert 'og-free-banner.jpg' in html
 
     def test_open_graph_paid_deployment_custom(self):
+        premium_product = Product.objects.create(
+            name='Premium OG Product',
+            base_price=1399.00,
+            product_type='DIGITAL',
+            tier_level='PREMIUM'
+        )
         custom_data = {
             'og_title': 'Gran Boda Real',
             'og_description': 'Ven a celebrar con nosotros',
@@ -94,7 +100,8 @@ class TestDeployments:
         }
         deployment = Deployment.objects.create(
             user=self.user.id,
-            product=self.product,
+            product=premium_product,
+            status=Deployment.StatusChoices.LIVE,
             is_paid=True,
             slug='test-paid-og',
             custom_data=custom_data
@@ -1022,4 +1029,247 @@ class TestAudioUploadAndTrimPermissions:
             format='json'
         )
         assert res_traversal.status_code == 403
+
+
+@pytest.mark.django_db(databases=['default', 'telemetry_db'])
+class TestOpenGraphPipelineAndCatalog:
+    def setup_method(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='og_owner', password='password123')
+        UserProfile.objects.create(remote_auth_id=self.user.id, custom_role=UserProfile.Role.CLIENT)
+        self.basic_product = Product.objects.create(
+            name='Boda Clasica', base_price=0, product_type='DIGITAL', tier_level='BASIC'
+        )
+        self.standard_product = Product.objects.create(
+            name='Boda Interactiva', base_price=799, product_type='DIGITAL', tier_level='STANDARD'
+        )
+        self.premium_product = Product.objects.create(
+            name='Boda Gala', base_price=1399, product_type='DIGITAL', tier_level='PREMIUM'
+        )
+
+    def test_modern_blocks_structure_reads_top_level_cover_and_separates_origins(self):
+        dep = Deployment.objects.create(
+            user=self.user.id,
+            product=self.standard_product,
+            status=Deployment.StatusChoices.LIVE,
+            is_paid=True,
+            slug='modern-blocks-og',
+            custom_data={
+                'blocks': [{'id': 'cover', 'type': 'CoverBlock', 'visible': True}],
+                'cover': {
+                    'title': 'Sofia & Mateo',
+                    'subtitle': 'Celebramos nuestra union',
+                    'date': '20 de Noviembre 2026',
+                    'coverPhoto': 'https://media.invitazyon.online/deployments/modern-blocks-og/foto.jpg',
+                },
+                # En plan STANDARD (Opcion A), un override manual de og_* no debe aplicarse
+                'og_title': 'Override No Permitido',
+            },
+        )
+        res = self.client.get(
+            f'/api/v1/deployments/og/{dep.slug}/',
+            HTTP_HOST='api.invtzn.local',
+            HTTP_X_FORWARDED_HOST='app.invitazyon.online',
+            HTTP_X_FORWARDED_PROTO='https',
+        )
+        assert res.status_code == 200
+        assert 'User-Agent' in res['Vary']
+        html = res.content.decode('utf-8')
+        assert 'content="Sofia &amp; Mateo"' in html
+        assert 'Override No Permitido' not in html
+        assert 'Celebramos nuestra union · 20 de Noviembre 2026' in html
+        assert 'https://media.invitazyon.online/deployments/modern-blocks-og/foto.jpg' in html
+        assert 'property="og:url" content="https://app.invitazyon.online/i/modern-blocks-og"' in html
+        assert 'property="og:image:width" content="1200"' in html
+        assert 'property="og:image:height" content="630"' in html
+        assert 'property="og:image:secure_url"' in html
+        assert 'property="og:locale" content="es_MX"' in html
+
+    def test_static_fallback_uses_api_origin_and_rejects_svg_and_video(self):
+        dep = Deployment.objects.create(
+            user=self.user.id,
+            product=self.basic_product,
+            status=Deployment.StatusChoices.LIVE,
+            is_paid=True,
+            slug='svg-fallback-og',
+            custom_data={
+                'blocks': [{'id': 'cover', 'type': 'CoverBlock', 'visible': True}],
+                'cover': {
+                    'title': 'XV de Valeria',
+                    'coverPhoto': '/assets/backgrounds/elegant_canvas.svg',
+                    'posterUrl': 'https://cdn.example.com/intro.mp4',
+                },
+            },
+        )
+        res = self.client.get(
+            f'/api/v1/deployments/og/{dep.slug}/',
+            HTTP_HOST='api.invtzn.local',
+            HTTP_X_FORWARDED_HOST='app.invitazyon.online',
+            HTTP_X_FORWARDED_PROTO='https',
+        )
+        assert res.status_code == 200
+        html = res.content.decode('utf-8')
+        assert 'elegant_canvas.svg' not in html
+        assert 'intro.mp4' not in html
+        assert 'https://api.invtzn.local/static/deployments/og-premium-card.jpg' in html
+        assert 'https://app.invitazyon.online/i/svg-fallback-og' in html
+
+    def test_open_graph_escapes_xss_and_personalizes_guest_query_param(self):
+        dep = Deployment.objects.create(
+            user=self.user.id,
+            product=self.premium_product,
+            status=Deployment.StatusChoices.LIVE,
+            is_paid=True,
+            slug='xss-para-og',
+            custom_data={
+                'og_title': 'Boda "Ana & Luis" <script>alert(1)</script>',
+                'og_description': 'Traje "etiqueta" > 19:00',
+            },
+        )
+        res = self.client.get(
+            f'/api/v1/deployments/og/{dep.slug}/?para=%3Cb%3EFamilia%20Perez%3C/b%3E',
+            HTTP_HOST='api.invtzn.local',
+            HTTP_X_FORWARDED_HOST='app.invitazyon.online',
+            HTTP_X_FORWARDED_PROTO='https',
+        )
+        assert res.status_code == 200
+        html = res.content.decode('utf-8')
+        assert '<script>' not in html
+        assert '&lt;script&gt;alert(1)&lt;/script&gt;' in html
+        assert 'Familia Perez · Boda &quot;Ana &amp; Luis&quot;' in html
+        assert 'https://app.invitazyon.online/i/xss-para-og?para=Familia%20Perez' in html
+
+    def test_open_graph_expired_status_returns_neutral_card(self):
+        dep = Deployment.objects.create(
+            user=self.user.id,
+            product=self.premium_product,
+            status=Deployment.StatusChoices.EXPIRED,
+            is_paid=True,
+            slug='expired-event-og',
+            custom_data={'og_title': 'Secreto Privado'},
+        )
+        res = self.client.get(f'/api/v1/deployments/og/{dep.slug}/')
+        assert res.status_code == 200
+        html = res.content.decode('utf-8')
+        assert 'Secreto Privado' not in html
+        assert 'Invitación no disponible' in html
+        assert 'og-free-banner.jpg' in html
+
+    def test_pillow_og_card_generation_crops_and_optimizes_below_220kb(self):
+        import io
+        from PIL import Image
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from deployments.og_renderer import generate_og_image_for_deployment, MAX_OG_BYTES
+
+        # Crear una imagen vertical grande en storage local para simular foto de celular
+        raw_img = Image.new('RGB', (1600, 2400), color=(180, 90, 120))
+        buf = io.BytesIO()
+        raw_img.save(buf, format='PNG')
+        src_path = default_storage.save('deployments/pillow-og-slug/portrait.png', ContentFile(buf.getvalue()))
+        src_url = default_storage.url(src_path)
+
+        dep = Deployment.objects.create(
+            user=self.user.id,
+            product=self.standard_product,
+            status=Deployment.StatusChoices.LIVE,
+            is_paid=True,
+            slug='pillow-og-slug',
+            custom_data={
+                'cover': {
+                    'title': 'Boda de Prueba',
+                    'coverPhoto': src_url,
+                    'backgroundPositionX': 50,
+                    'backgroundPositionY': 25,
+                }
+            },
+        )
+        try:
+            cached_url = generate_og_image_for_deployment(dep)
+            assert cached_url is not None
+            assert 'og-card-' in cached_url
+            dep.refresh_from_db()
+            assert dep.custom_data['_og_cached_image'] == cached_url
+            assert dep.custom_data['_og_cached_hash']
+
+            # Validar dimensiones y peso reales del JPEG generado
+            rel_cached = cached_url.replace('/media/', '').lstrip('/')
+            with default_storage.open(rel_cached, 'rb') as f:
+                generated_bytes = f.read()
+            assert len(generated_bytes) <= MAX_OG_BYTES
+            with Image.open(io.BytesIO(generated_bytes)) as out_img:
+                assert out_img.format == 'JPEG'
+                assert out_img.size == (1200, 630)
+
+            # Verificar que open_graph sirve la tarjeta optimizada
+            res = self.client.get(f'/api/v1/deployments/og/{dep.slug}/')
+            assert res.status_code == 200
+            assert 'og-card-' in res.content.decode('utf-8')
+        finally:
+            if default_storage.exists(src_path):
+                default_storage.delete(src_path)
+            cached = dep.custom_data.get('_og_cached_image')
+            if cached:
+                rel = cached.replace('/media/', '').lstrip('/')
+                if default_storage.exists(rel):
+                    default_storage.delete(rel)
+
+    def test_upload_media_og_image_validation_and_tier_gating(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.client.force_authenticate(user=self.user)
+        dep_std = Deployment.objects.create(user=self.user.id, product=self.standard_product, slug='og-up-std')
+        dep_prem = Deployment.objects.create(user=self.user.id, product=self.premium_product, slug='og-up-prem')
+
+        # Standard no puede subir media_type=og_image -> 403
+        res_403 = self.client.post(
+            f'/api/v1/deployments/{dep_std.id}/upload-media/',
+            {'file': SimpleUploadedFile('card.jpg', b'\xff\xd8\xff\xe0' + b'\x00' * 32, content_type='image/jpeg'), 'media_type': 'og_image'},
+            format='multipart',
+        )
+        assert res_403.status_code == 403
+
+        # Premium con formato .svg -> 400
+        res_svg = self.client.post(
+            f'/api/v1/deployments/{dep_prem.id}/upload-media/',
+            {'file': SimpleUploadedFile('bad.svg', b'<svg></svg>', content_type='image/svg+xml'), 'media_type': 'og_image'},
+            format='multipart',
+        )
+        assert res_svg.status_code == 400
+
+    def test_catalog_product_open_graph_endpoint(self):
+        template_dep = Deployment.objects.create(
+            user=self.user.id,
+            product=self.premium_product,
+            status=Deployment.StatusChoices.ACTIVE,
+            slug='tpl-jardin-oro',
+            custom_data={
+                'cover': {
+                    'title': 'Jardin Oro',
+                    'coverPhoto': 'https://media.invitazyon.online/deployments/tpl-jardin-oro/hero.jpg',
+                }
+            },
+        )
+        product = Product.objects.create(
+            name='Plantilla Jardin de Oro',
+            description='Invitacion botanica con sobre 3D y musica.',
+            base_price=799.00,
+            product_type='DIGITAL',
+            tier_level='STANDARD',
+            has_template=True,
+            template_slug=template_dep.slug,
+        )
+        res = self.client.get(
+            f'/api/v1/products/og/{product.id}/',
+            HTTP_HOST='api.invtzn.local',
+            HTTP_X_FORWARDED_HOST='app.invitazyon.online',
+            HTTP_X_FORWARDED_PROTO='https',
+        )
+        assert res.status_code == 200
+        html = res.content.decode('utf-8')
+        assert 'Plantilla Jardin de Oro · Invitazyon' in html
+        assert '$799 MXN' in html
+        assert 'https://media.invitazyon.online/deployments/tpl-jardin-oro/hero.jpg' in html
+        assert f'property="og:url" content="https://app.invitazyon.online/catalog/{product.id}"' in html
+
 
