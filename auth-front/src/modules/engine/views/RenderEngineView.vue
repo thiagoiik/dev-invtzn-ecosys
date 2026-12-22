@@ -86,6 +86,7 @@
         :deploymentId="deploymentId"
         :tierLevel="tierLevel"
         :ownerId="ownerId"
+        :guestName="guestName"
         @purchase="goToCheckout"
       />
     </EnvelopeWrapper>
@@ -117,6 +118,12 @@ const productId = ref(null);
 const ownerId = ref(null);
 
 const authStore = useAuthStore();
+
+const guestName = computed(() => {
+  const raw = route.query?.para || route.query?.invitado || '';
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  return String(first || '').replace(/<[^>]*>/g, '').trim().slice(0, 60);
+});
 
 const isTeamMember = computed(() => {
   const role = authStore?.role || null;

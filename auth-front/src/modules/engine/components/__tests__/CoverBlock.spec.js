@@ -121,4 +121,17 @@ describe('CoverBlock.vue', () => {
     const canvas = wrapper.find('canvas');
     expect(canvas.exists()).toBe(true);
   });
+
+  it('debería mostrar el saludo personalizado cuando se recibe guestName (?para=)', () => {
+    const wrapper = mount(CoverBlock, {
+      props: {
+        config: { title: 'Ana & Luis' },
+        guestName: 'Familia Pérez'
+      }
+    });
+
+    const greeting = wrapper.find('[data-testid="cover-guest-greeting"]');
+    expect(greeting.exists()).toBe(true);
+    expect(greeting.text()).toContain('Familia Pérez');
+  });
 });

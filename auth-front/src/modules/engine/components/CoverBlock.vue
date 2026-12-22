@@ -64,6 +64,15 @@
 
     <!-- Content Card -->
     <div class="relative z-10 text-center max-w-2xl px-6 space-y-8 animate-fade-in-up">
+      <!-- Personalized Guest Welcome Pill (?para=) -->
+      <span
+        v-if="guestName"
+        data-testid="cover-guest-greeting"
+        class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-xs font-bold tracking-wider text-amber-200 shadow-lg"
+      >
+        ✨ Invitación especial para {{ guestName }}
+      </span>
+
       <!-- Header Label -->
       <span 
         class="text-xs font-black uppercase tracking-[0.4em] drop-shadow-md"
@@ -126,6 +135,10 @@ const props = defineProps({
   config: {
     type: Object,
     default: () => ({})
+  },
+  guestName: {
+    type: String,
+    default: ''
   }
 });
 

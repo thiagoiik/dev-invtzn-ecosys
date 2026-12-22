@@ -229,4 +229,51 @@ describe('CatalogFormView.vue', () => {
     expect(wrapperPrem.find('[data-testid="catalog-audio-trim-lock"]').exists()).toBe(false);
     expect(wrapperPrem.find('[data-testid="waveform-track"]').exists()).toBe(true);
   });
+
+  it('bloquea la personalización manual de Open Graph cuando custom_og es false y la habilita en PREMIUM', async () => {
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        status: 'LIVE',
+        is_paid: true,
+        slug: 'cat-og-std',
+        allowed_features: {
+          custom_og: false
+        },
+        custom_data: {
+          cover: { title: 'Boda Estándar' }
+        }
+      }
+    });
+
+    const wrapperStd = mount(CatalogFormView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapperStd.vm.$nextTick();
+
+    expect(wrapperStd.find('[data-testid="catalog-og-lock"]').exists()).toBe(true);
+    expect(wrapperStd.find('[data-testid="catalog-og-fields"]').exists()).toBe(false);
+    expect(wrapperStd.find('[data-testid="social-preview-card"]').exists()).toBe(true);
+
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        status: 'LIVE',
+        is_paid: true,
+        slug: 'cat-og-prem',
+        allowed_features: {
+          custom_og: true
+        },
+        custom_data: {
+          cover: { title: 'Boda Gala' },
+          og_title: 'Nuestra Gala'
+        }
+      }
+    });
+
+    const wrapperPrem = mount(CatalogFormView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapperPrem.vm.$nextTick();
+
+    expect(wrapperPrem.find('[data-testid="catalog-og-lock"]').exists()).toBe(false);
+    expect(wrapperPrem.find('[data-testid="catalog-og-fields"]').exists()).toBe(true);
+    expect(wrapperPrem.find('[data-testid="catalog-og-file-input"]').exists()).toBe(true);
+  });
 });

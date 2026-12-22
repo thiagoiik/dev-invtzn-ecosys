@@ -62,7 +62,7 @@
             :is="block.component"
             :id="block.id"
             :config="block.config"
-            v-bind="block.id === 'rsvp' ? { slug: slug, tierLevel: tierLevel } : {}"
+            v-bind="block.id === 'rsvp' ? { slug: slug, tierLevel: tierLevel } : (block.id === 'cover' ? { guestName: guestName } : {})"
           />
         </template>
       </div>
@@ -97,7 +97,8 @@ const props = defineProps({
   deploymentId: { type: [Number, String], default: null },
   isStudioMode: { type: Boolean, default: false },
   tierLevel: { type: String, default: 'BASIC' },
-  ownerId: { type: [Number, String], default: null }
+  ownerId: { type: [Number, String], default: null },
+  guestName: { type: String, default: '' }
 });
 
 const emit = defineEmits(['purchase']);
@@ -148,10 +149,14 @@ onMounted(() => {
 const updateMetaTags = () => {
   if (props.isStudioMode || !props.customData) return;
 
-  const title = props.customData.og_title || props.customData.cover?.title || props.customData.event_title || 'Invitación Especial';
+  const baseTitle = props.customData.og_title || props.customData.cover?.title || props.customData.event_title || 'Invitación Especial';
+  const cleanGuest = (props.guestName || '').trim().slice(0, 60);
+  const title = cleanGuest ? `${cleanGuest} · ${baseTitle}` : baseTitle;
   const description = props.customData.og_description || props.customData.cover?.subtitle || props.customData.event_description || '¡Te invitamos a celebrar con nosotros!';
-  const fallbackImage = typeof window !== 'undefined' ? `${window.location.origin}/hero_phone_invitation.png` : 'https://invitazyon.online/hero_phone_invitation.png';
-  const image = props.customData.og_image || props.customData.cover?.coverPhoto || fallbackImage;
+  const fallbackImage = typeof window !== 'undefined' ? `${window.location.origin}/og-home.jpg` : 'https://app.invitazyon.online/og-home.jpg';
+  const rawImage = props.customData._og_cached_image || props.customData.og_image || props.customData.cover?.posterUrl || props.customData.cover?.coverPhoto;
+  const isUnsupportedImg = typeof rawImage === 'string' && /\.(mp4|webm|mov|ogg|svg|heic|heif|avif)(\?|#|$)/i.test(rawImage);
+  const image = (rawImage && !isUnsupportedImg) ? rawImage : fallbackImage;
 
   document.title = title;
 

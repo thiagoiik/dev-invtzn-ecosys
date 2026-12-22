@@ -1305,26 +1305,23 @@
               </div>
             </div>
 
-            <!-- Live Preview WhatsApp Style -->
-            <div class="mt-6 border border-slate-700/50 rounded-xl overflow-hidden bg-slate-900/40 max-w-sm mx-auto shadow-xl" :class="{ 'opacity-40 pointer-events-none': !allowedFeatures.custom_og }">
-              <div class="bg-slate-800/80 p-3 text-slate-300 text-sm font-semibold border-b border-slate-700/50 flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-green-500"></span> Vista Previa (WhatsApp)
-              </div>
-              <div class="p-4 bg-[url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png')] bg-cover bg-center">
-                <div class="bg-[#005c4b] rounded-xl rounded-tr-none p-1 max-w-[320px] ml-auto shadow-md">
-                  <div class="bg-[#0b141a] rounded-lg overflow-hidden border border-white/5">
-                    <div class="h-40 bg-slate-800 flex items-center justify-center overflow-hidden">
-                      <img v-if="localConfig.og_image" :src="localConfig.og_image" class="w-full h-full object-cover" />
-                      <span v-else class="text-slate-500 text-xs">Sin imagen</span>
-                    </div>
-                    <div class="p-3 bg-[#111b21]">
-                      <h4 class="text-[#e9edef] font-semibold text-[15px] truncate">{{ localConfig.og_title || 'Título de tu invitación' }}</h4>
-                      <p class="text-[#8696a0] text-[13px] line-clamp-2 mt-1 leading-snug">{{ localConfig.og_description || 'Descripción de tu evento aparecerá aquí...' }}</p>
-                      <p class="text-[#8696a0] text-[11px] mt-2">invitazyon.online</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            <!-- Live Preview Multiplataforma (WhatsApp, iMessage, Facebook, X) -->
+            <div class="mt-6">
+              <SocialPreviewCard
+                :og-title="localConfig.og_title"
+                :og-description="localConfig.og_description"
+                :og-image="localConfig.og_image"
+                :cover-title="localConfig.cover.title"
+                :cover-subtitle="localConfig.cover.subtitle"
+                :cover-date="localConfig.cover.date"
+                :cover-image="localConfig.cover.posterUrl || localConfig.cover.coverPhoto"
+                :background-position-x="localConfig.cover.backgroundPositionX ?? 50"
+                :background-position-y="localConfig.cover.backgroundPositionY ?? 50"
+                :slug="deploymentSlug"
+                :status="deploymentStatus"
+                :is-paid="deploymentIsPaid"
+                :allow-custom-og="allowedFeatures.custom_og"
+              />
             </div>
           </div>
 
@@ -2291,6 +2288,7 @@ import UpgradeModal from '@/modules/builder/components/UpgradeModal.vue';
 import GraphicsGalleryModal from '@/modules/builder/components/GraphicsGalleryModal.vue';
 import MusicGalleryModal from '@/modules/builder/components/MusicGalleryModal.vue';
 import AudioTrimmer from '@/modules/builder/components/AudioTrimmer.vue';
+import SocialPreviewCard from '@/modules/builder/components/SocialPreviewCard.vue';
 import { isDeploymentMediaUrl, formatAudioTime } from '@/modules/builder/utils/mediaUrl';
 import { useInvitationLifecycle } from '@/modules/engine/composables/useInvitationLifecycle';
 import { COLOR_PALETTES, CONTENT_TEXTURES } from '@/modules/builder/constants/palettes';
@@ -3127,23 +3125,39 @@ const newImageUrl = ref('');
 const isUploading = ref(false);
 const isUploadingOg = ref(false);
 
+const ALLOWED_OG_IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
+const MAX_OG_IMAGE_BYTES = 15 * 1024 * 1024;
+
 const uploadOgImage = async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
+
+  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+  if (!ALLOWED_OG_IMAGE_EXTS.includes(ext)) {
+    toast.error('Formato no compatible para redes sociales. Sube un archivo .jpg, .png o .webp.');
+    event.target.value = '';
+    return;
+  }
+  if (file.size > MAX_OG_IMAGE_BYTES) {
+    toast.error('La imagen supera el límite máximo de 15 MB.');
+    event.target.value = '';
+    return;
+  }
 
   isUploadingOg.value = true;
   try {
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('media_type', 'og_image');
     
     const response = await builderService.uploadMedia(deploymentId, formData);
     if (response.data && response.data.url) {
       localConfig.value.og_image = response.data.url;
-      toast.success('¡Imagen OG subida exitosamente!');
+      toast.success('¡Imagen OG subida y optimizada para redes!');
     }
   } catch (error) {
     console.error(error);
-    toast.error('Error al subir la imagen para redes.');
+    toast.error(error.response?.data?.error || 'Error al subir la imagen para redes.');
   } finally {
     isUploadingOg.value = false;
     event.target.value = '';

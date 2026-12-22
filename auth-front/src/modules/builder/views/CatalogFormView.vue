@@ -422,8 +422,28 @@
 
           <!-- SECTION 6: SEO y Redes Sociales (Open Graph) -->
           <div class="space-y-4">
-            <h3 class="text-sm font-black text-sky-400 uppercase tracking-widest border-b border-slate-700/50 pb-2">⚙️ Vista en Redes Sociales (WhatsApp)</h3>
-            <div class="space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-700/50 pb-2">
+              <h3 class="text-sm font-black text-sky-400 uppercase tracking-widest">⚙️ Vista en Redes Sociales (Open Graph)</h3>
+              <span
+                v-if="!allowedFeatures.custom_og"
+                class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300"
+              >
+                PREMIUM 👑
+              </span>
+            </div>
+
+            <div
+              v-if="!allowedFeatures.custom_og"
+              data-testid="catalog-og-lock"
+              class="p-4 rounded-2xl bg-slate-900/70 border border-amber-500/30 text-xs text-slate-300 space-y-1.5"
+            >
+              <p class="font-bold text-amber-300">🔒 Personalización manual disponible en Plan Premium</p>
+              <p class="text-slate-400 leading-relaxed">
+                Al publicar tu invitación, WhatsApp, Facebook e iMessage mostrarán automáticamente el título, fecha y foto de tu portada optimizados a 1200×630.
+              </p>
+            </div>
+
+            <div v-else class="space-y-4" data-testid="catalog-og-fields">
               <div class="form-group">
                 <label>Título para Redes Sociales (og_title)</label>
                 <input v-model="localConfig.og_title" type="text" placeholder="Ej: ¡Estás invitado a nuestra boda!" />
@@ -435,10 +455,38 @@
               </div>
 
               <div class="form-group">
-                <label>URL de Imagen para Redes (og_image)</label>
-                <input v-model="localConfig.og_image" type="url" placeholder="https://..." />
+                <label>Imagen para Redes (og_image)</label>
+                <div class="flex flex-col gap-2">
+                  <input v-model="localConfig.og_image" type="url" placeholder="https://..." />
+                  <div class="flex items-center gap-2">
+                    <input
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      data-testid="catalog-og-file-input"
+                      @change="uploadOgImage"
+                      class="file-input file-input-bordered file-input-sm w-full max-w-xs"
+                      :disabled="isUploadingOg"
+                    />
+                    <span v-if="isUploadingOg" class="loading loading-spinner loading-sm text-primary"></span>
+                  </div>
+                </div>
+                <span class="text-[11px] text-slate-400">JPG, PNG o WebP. Se optimiza automáticamente a 1200×630 (&lt;220 KB) para WhatsApp.</span>
               </div>
             </div>
+
+            <SocialPreviewCard
+              :og-title="localConfig.og_title"
+              :og-description="localConfig.og_description"
+              :og-image="localConfig.og_image"
+              :cover-title="localConfig.cover.title"
+              :cover-subtitle="localConfig.cover.subtitle"
+              :cover-date="localConfig.cover.date"
+              :cover-image="localConfig.cover.posterUrl || localConfig.cover.coverPhoto"
+              :slug="deploymentSlug"
+              :status="deploymentStatus"
+              :is-paid="deploymentIsPaid"
+              :allow-custom-og="allowedFeatures.custom_og"
+            />
           </div>
 
           <!-- SECTION 8: COMPLETION STATUS (Client A completion checker) -->
@@ -496,6 +544,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import BuilderLayout from '@/layouts/BuilderLayout.vue';
 import AudioTrimmer from '@/modules/builder/components/AudioTrimmer.vue';
+import SocialPreviewCard from '@/modules/builder/components/SocialPreviewCard.vue';
 import { builderService } from '@/modules/builder/services/builderService';
 import { isDeploymentMediaUrl, formatAudioTime } from '@/modules/builder/utils/mediaUrl';
 import { useAuthStore } from '@/modules/auth/store/auth';
@@ -511,12 +560,15 @@ const showUpgradeModal = ref(false);
 
 const deploymentStatus = ref('DRAFT');
 const deploymentSlug = ref('');
+const deploymentIsPaid = ref(false);
 const isUploadingAudio = ref(false);
+const isUploadingOg = ref(false);
 const uploadedAudioFile = ref(null);
 const allowedFeatures = ref({
   background_music: false,
   custom_audio_url: false,
-  audio_trim: false
+  audio_trim: false,
+  custom_og: false
 });
 
 let authStore = null;
@@ -696,6 +748,44 @@ const removeBackgroundAudio = async () => {
   saveStatus.value = 'unsaved';
 };
 
+const ALLOWED_OG_IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
+const MAX_OG_IMAGE_BYTES = 15 * 1024 * 1024;
+
+const uploadOgImage = async (event) => {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+
+  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+  if (!ALLOWED_OG_IMAGE_EXTS.includes(ext)) {
+    toast.error('Formato no compatible para redes sociales. Sube un archivo .jpg, .png o .webp.');
+    event.target.value = '';
+    return;
+  }
+  if (file.size > MAX_OG_IMAGE_BYTES) {
+    toast.error('La imagen supera el límite máximo de 15 MB.');
+    event.target.value = '';
+    return;
+  }
+
+  isUploadingOg.value = true;
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('media_type', 'og_image');
+    const response = await builderService.uploadMedia(deploymentId, formData);
+    if (response.data && response.data.url) {
+      localConfig.value.og_image = response.data.url;
+      saveStatus.value = 'unsaved';
+      toast.success('¡Imagen OG subida exitosamente!');
+    }
+  } catch (error) {
+    toast.error(error.response?.data?.error || 'No se pudo subir la imagen para redes.');
+  } finally {
+    isUploadingOg.value = false;
+    if (event.target) event.target.value = '';
+  }
+};
+
 const addScheduleItem = () => {
   if (!localConfig.value.timeline.schedule) {
     localConfig.value.timeline.schedule = [];
@@ -721,13 +811,15 @@ const loadData = async () => {
     if (res.data) {
       deploymentStatus.value = res.data.status || 'DRAFT';
       deploymentSlug.value = res.data.slug || '';
+      deploymentIsPaid.value = Boolean(res.data.is_paid);
 
       const role = authStore?.role || null;
       if (['ADMIN', 'DESIGNER'].includes(role)) {
         allowedFeatures.value = {
           background_music: true,
           custom_audio_url: true,
-          audio_trim: true
+          audio_trim: true,
+          custom_og: true
         };
       } else if (res.data.allowed_features) {
         allowedFeatures.value = {
