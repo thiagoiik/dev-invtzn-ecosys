@@ -22,13 +22,13 @@
     </div>
 
     <div>
-      <h2 class="text-xl font-bold text-slate-800 border-b border-slate-200 pb-2 mb-6">Tus Diseños (Deployments)</h2>
+      <h2 class="text-xl font-bold text-slate-800 border-b border-slate-200 pb-2 mb-6">Tus Diseños</h2>
       
       <div v-if="loading" class="flex justify-center py-12">
         <span class="loading loading-spinner loading-lg text-primary"></span>
       </div>
       
-      <div v-else-if="deployments.length === 0" class="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center">
+      <div v-else-if="userDeployments.length === 0" class="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center">
         <div class="text-4xl mb-4">🎨</div>
         <h3 class="text-lg font-bold text-slate-800">Aún no tienes diseños</h3>
         <p class="text-slate-500 mt-2 mb-6">Visita el catálogo para empezar a crear tus invitaciones.</p>
@@ -36,7 +36,7 @@
       </div>
       
       <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        <div class="group bg-white rounded-[2.5rem] p-8 shadow-sm hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border border-slate-100" v-for="dep in deployments" :key="dep.id">
+        <div class="group bg-white rounded-[2.5rem] p-8 shadow-sm hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border border-slate-100" v-for="dep in userDeployments" :key="dep.id">
           <div class="flex justify-between items-start mb-6">
             <div class="w-14 h-14 bg-slate-50 rounded-2xl flex items-center justify-center text-2xl group-hover:bg-primary/10 transition-colors">
               💎
@@ -69,26 +69,26 @@
             <div class="grid grid-cols-2 gap-2">
               <!-- Botones diferenciados Cliente A vs Cliente B vs Admin/Designer -->
               <template v-if="isAdminOrDesigner">
-                <router-link :to="'/builder/' + dep.id" class="btn btn-ghost bg-slate-50 hover:bg-primary hover:text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1">
+                <router-link :to="'/builder/' + dep.id" class="btn btn-ghost bg-slate-100 text-slate-800 border border-slate-200 hover:bg-primary hover:text-white hover:border-primary rounded-xl font-bold text-xs flex items-center justify-center gap-1">
                   ✏️ Studio
                 </router-link>
-                <router-link v-if="dep.creation_mode === 'CATALOG'" :to="'/builder/' + dep.id + '/form'" class="btn btn-ghost bg-slate-50 hover:bg-primary hover:text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1">
+                <router-link v-if="dep.creation_mode === 'CATALOG'" :to="'/builder/' + dep.id + '/form'" class="btn btn-ghost bg-slate-100 text-slate-800 border border-slate-200 hover:bg-primary hover:text-white hover:border-primary rounded-xl font-bold text-xs flex items-center justify-center gap-1">
                   ✏️ Formulario
                 </router-link>
               </template>
               <template v-else-if="dep.creation_mode === 'CATALOG'">
-                <router-link :to="'/builder/' + dep.id + '/form'" class="btn btn-ghost bg-slate-50 hover:bg-primary hover:text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1">
+                <router-link :to="'/builder/' + dep.id + '/form'" class="btn btn-ghost bg-slate-100 text-slate-800 border border-slate-200 hover:bg-primary hover:text-white hover:border-primary rounded-xl font-bold text-xs flex items-center justify-center gap-1">
                   ✏️ Formulario
                 </router-link>
               </template>
               <template v-else>
-                <router-link :to="'/builder/' + dep.id" class="btn btn-ghost bg-slate-50 hover:bg-primary hover:text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1">
+                <router-link :to="'/builder/' + dep.id" class="btn btn-ghost bg-slate-100 text-slate-800 border border-slate-200 hover:bg-primary hover:text-white hover:border-primary rounded-xl font-bold text-xs flex items-center justify-center gap-1">
                   ✏️ Studio
                 </router-link>
               </template>
 
               <a v-if="dep.slug" :href="'/i/' + dep.slug" target="_blank" :class="[
-                'btn btn-ghost bg-slate-50 hover:bg-slate-100 rounded-xl font-bold text-xs flex items-center justify-center gap-1',
+                'btn btn-ghost bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200 hover:text-slate-950 rounded-xl font-bold text-xs flex items-center justify-center gap-1',
                 (isAdminOrDesigner && dep.creation_mode === 'CATALOG') ? 'col-span-2' : ''
               ]">
                 👁️ Ver
@@ -118,6 +118,33 @@
             Eliminar diseño
           </button>
         </div>
+      </div>
+
+      <!-- Tarjeta informativa de Plantillas de Catálogo (solo staff, sin opción de eliminar) -->
+      <div
+        v-if="!loading && isAdminOrDesigner && templateDeployments.length > 0"
+        class="mt-8 bg-indigo-50/70 border border-indigo-200 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        data-testid="staff-templates-notice"
+      >
+        <div class="flex items-start gap-4">
+          <div class="w-12 h-12 bg-indigo-600 text-white rounded-2xl flex items-center justify-center text-2xl shrink-0">
+            🎨
+          </div>
+          <div>
+            <h3 class="text-base font-black text-slate-900">
+              Plantillas de Catálogo ({{ templateDeployments.length }})
+            </h3>
+            <p class="text-sm text-slate-600 mt-0.5">
+              Las plantillas maestras publicadas están protegidas por el catálogo y se gestionan desde el panel de diseños.
+            </p>
+          </div>
+        </div>
+        <router-link
+          to="/workspace/designs"
+          class="btn btn-primary rounded-xl font-bold text-xs px-5 shrink-0"
+        >
+          Ver Plantillas en Workspace →
+        </router-link>
       </div>
     </div>
 
@@ -459,6 +486,14 @@ const isAdminOrDesigner = computed(() => {
   return ['ADMIN', 'DESIGNER'].includes(authStore.role);
 });
 
+const userDeployments = computed(() => {
+  return deployments.value.filter(dep => dep.status !== 'ACTIVE');
+});
+
+const templateDeployments = computed(() => {
+  return deployments.value.filter(dep => dep.status === 'ACTIVE');
+});
+
 const copyLink = () => {
   if (currentInvitationUrl.value) {
     navigator.clipboard.writeText(currentInvitationUrl.value);
@@ -516,6 +551,11 @@ const fetchDeployments = async () => {
 };
 
 const onDelete = async (id) => {
+  const target = deployments.value.find(dep => dep.id === id);
+  if (target?.status === 'ACTIVE') {
+    toast.warning('Las plantillas de catálogo están protegidas y no se pueden eliminar desde aquí.');
+    return;
+  }
   if (confirm(`¿Estás seguro de que quieres eliminar el diseño #${id}? Esta acción es irreversible.`)) {
     try {
       await deploymentService.deleteDeployment(id);

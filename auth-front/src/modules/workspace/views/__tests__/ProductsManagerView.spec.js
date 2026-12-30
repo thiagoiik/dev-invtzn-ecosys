@@ -17,6 +17,7 @@ vi.mock('@/core/api/invtznClient', () => ({
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    patch: vi.fn(),
     delete: vi.fn()
   }
 }));
@@ -38,7 +39,9 @@ describe('ProductsManagerView.vue', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
     await wrapper.vm.$nextTick();
 
-    expect(invtznClient.get).toHaveBeenCalledWith('products/');
+    expect(invtznClient.get).toHaveBeenCalledWith('products/', {
+      params: { include_inactive: 1 }
+    });
     expect(wrapper.vm.products.length).toBe(1);
     expect(wrapper.text()).toContain('Invitación Boda');
     expect(wrapper.text()).toContain('BOD-01');
@@ -112,5 +115,74 @@ describe('ProductsManagerView.vue', () => {
     expect(window.confirm).toHaveBeenCalled();
     expect(invtznClient.delete).toHaveBeenCalledWith('products/1/');
     expect(mockToastSuccess).toHaveBeenCalledWith('Producto eliminado con éxito.');
+  });
+
+  it('debería filtrar productos por estado, mostrar enlace demo y permitir archivar/reactivar con PATCH', async () => {
+    const activeProduct = {
+      id: 10,
+      name: 'Boda Clásica',
+      sku: 'BOD-10',
+      product_type: 'DIGITAL',
+      tier_level: 'PREMIUM',
+      base_price: '799.00',
+      is_active: true,
+      template_slug: 'boda-clasica-oro'
+    };
+    const inactiveProduct = {
+      id: 11,
+      name: 'XV Años Retro',
+      sku: 'XV-11',
+      product_type: 'DIGITAL',
+      tier_level: 'STANDARD',
+      base_price: '499.00',
+      is_active: false,
+      template_slug: ''
+    };
+
+    invtznClient.get.mockResolvedValueOnce({ data: [activeProduct, inactiveProduct] });
+    invtznClient.patch
+      .mockResolvedValueOnce({ data: { ...activeProduct, is_active: false } })
+      .mockResolvedValueOnce({ data: { ...inactiveProduct, is_active: true } });
+
+    const wrapper = mount(ProductsManagerView);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapper.vm.$nextTick();
+
+    // Enlace demo visible solo cuando existe template_slug
+    const demoLink = wrapper.find('[data-testid="product-demo-link-10"]');
+    expect(demoLink.exists()).toBe(true);
+    expect(demoLink.attributes('href')).toBe('/i/boda-clasica-oro');
+    expect(wrapper.find('[data-testid="product-demo-link-11"]').exists()).toBe(false);
+
+    // Filtros rápidos: Activos / Inactivos / Todos
+    await wrapper.find('[data-testid="filter-active"]').trigger('click');
+    expect(wrapper.text()).toContain('Boda Clásica');
+    expect(wrapper.text()).not.toContain('XV Años Retro');
+
+    await wrapper.find('[data-testid="filter-inactive"]').trigger('click');
+    expect(wrapper.text()).toContain('XV Años Retro');
+    expect(wrapper.text()).not.toContain('Boda Clásica');
+
+    await wrapper.find('[data-testid="filter-all"]').trigger('click');
+
+    // Archivar producto activo
+    const archiveBtn = wrapper.find('[data-testid="toggle-active-btn-10"]');
+    expect(archiveBtn.text()).toContain('Archivar');
+    await archiveBtn.trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect(invtznClient.patch).toHaveBeenCalledWith('products/10/', { is_active: false });
+    expect(mockToastSuccess).toHaveBeenCalledWith('Producto archivado con éxito.');
+    expect(wrapper.find('[data-testid="toggle-active-btn-10"]').text()).toContain('Reactivar');
+
+    // Reactivar producto inactivo
+    const reactivateBtn = wrapper.find('[data-testid="toggle-active-btn-11"]');
+    expect(reactivateBtn.text()).toContain('Reactivar');
+    await reactivateBtn.trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect(invtznClient.patch).toHaveBeenCalledWith('products/11/', { is_active: true });
+    expect(mockToastSuccess).toHaveBeenCalledWith('Producto reactivado con éxito.');
+    expect(wrapper.find('[data-testid="toggle-active-btn-11"]').text()).toContain('Archivar');
   });
 });

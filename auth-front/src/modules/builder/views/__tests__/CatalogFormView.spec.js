@@ -305,4 +305,212 @@ describe('CatalogFormView.vue', () => {
     expect(wrapperPrem.find('[data-testid="catalog-og-fields"]').exists()).toBe(true);
     expect(wrapperPrem.find('[data-testid="catalog-og-file-input"]').exists()).toBe(true);
   });
+
+  it('guardado no-destructivo: conserva blocks, protocol_words_*, invitation_text_*, photo_carousel, gift_table, locationsList, envelope, cover.videoUrl y theme.palette_id, hidratando y sincronizando ubicaciones y regalos', async () => {
+    const studioCustomData = {
+      blocks: [
+        { id: 'cover', type: 'CoverBlock', visible: true },
+        { id: 'protocol_words_1', type: 'ProtocolWordsBlock', visible: true },
+        { id: 'invitation_text_1', type: 'InvitationTextBlock', visible: true },
+        { id: 'photo_carousel', type: 'PhotoCarouselBlock', visible: true },
+        { id: 'location', type: 'LocationBlock', visible: true },
+        { id: 'gift_table', type: 'GiftTableBlock', visible: true }
+      ],
+      protocol_words_1: {
+        title: 'Con la bendición de nuestros padres',
+        lines: ['Ana Martínez', 'Carlos Ruiz']
+      },
+      invitation_text_1: {
+        title: 'Nuestra Historia',
+        body: 'Nos encantaría compartir este día tan especial contigo.'
+      },
+      has_photo_carousel: true,
+      photo_carousel: {
+        title: 'Galería de Recuerdos',
+        images: ['https://cdn.invitazyon.online/photo1.jpg', 'https://cdn.invitazyon.online/photo2.jpg']
+      },
+      has_gift_table: true,
+      gift_table: {
+        title: 'Mesa de Regalos Studio',
+        description: 'Tu presencia es nuestro mejor regalo.',
+        icon: '🎁',
+        bank_accounts: [
+          { bank: 'BBVA', holder: 'Sofía Ruiz', clabe: '012180001234567890' },
+          { bank: 'Santander', holder: 'Diego León', clabe: '014180009876543210' }
+        ],
+        gift_registries: [
+          { store: 'Amazon', event_id: 'AMZ-1', url: 'https://www.amazon.com.mx/wedding/1' },
+          { store: 'Liverpool', event_id: 'LIV-2', url: 'https://mesaderegalos.liverpool.com.mx/2' },
+          { store: 'El Palacio de Hierro', event_id: 'PH-3', url: 'https://www.elpalaciodehierro.com/mesa/3' }
+        ]
+      },
+      has_location: true,
+      location: {
+        title: '¿Dónde celebraremos?',
+        icon: '📍'
+      },
+      locationsList: [
+        {
+          id: 'loc-1',
+          isActive: true,
+          title: '⛪ Ceremonia',
+          venueName: 'Parroquia San José',
+          address: 'Av. Reforma 100',
+          googleMapsUrl: 'https://maps.google.com/?q=ceremonia',
+          zoom: 16
+        },
+        {
+          id: 'loc-2',
+          isActive: true,
+          title: '🥂 Recepción',
+          venueName: 'Hacienda El Sol',
+          address: 'Km 12 Carretera Nacional',
+          googleMapsUrl: 'https://maps.google.com/?q=recepcion',
+          zoom: 15
+        },
+        {
+          id: 'loc-3',
+          isActive: true,
+          title: '🎉 Tornaboda',
+          venueName: 'Terraza Norte',
+          address: 'Calle 5 #20',
+          googleMapsUrl: 'https://maps.google.com/?q=tornaboda',
+          zoom: 14
+        }
+      ],
+      envelope_type: 'wax_gold',
+      envelope: {
+        style: 'wax_gold',
+        waxColor: '#d4af37'
+      },
+      cover: {
+        title: 'Sofía & Diego',
+        subtitle: '¡Nos casamos!',
+        date: '14 de Febrero 2027',
+        coverPhoto: 'https://media.invitazyon.online/poster.jpg',
+        mediaType: 'video',
+        videoUrl: 'https://media.invitazyon.online/cover-video.mp4',
+        posterUrl: 'https://media.invitazyon.online/poster.jpg',
+        videoHasAudio: true,
+        frame_overlay: '/frames/frame_gold.svg',
+        backgroundPositionX: 35,
+        backgroundPositionY: 65,
+        backgroundScale: 115,
+        overlayOpacity: 50,
+        titleSize: 5.2,
+        subtitleColor: '#fde68a',
+        headerLabelColor: '#f8fafc',
+        dateColor: '#fbbf24'
+      },
+      theme: {
+        hue: 40,
+        saturation: '85%',
+        lightness: '48%',
+        palette_id: 'champagne_gold',
+        block_style: 'glass',
+        divider_style: 'botanical',
+        content_bg_type: 'texture',
+        content_bg_texture: 'linen'
+      }
+    };
+
+    builderService.getDeployment.mockResolvedValueOnce({
+      data: {
+        status: 'DRAFT',
+        slug: 'boda-sofia-diego',
+        allowed_features: {},
+        custom_data: studioCustomData
+      }
+    });
+    builderService.saveCustomData.mockResolvedValueOnce({ data: { ok: true } });
+
+    const wrapper = mount(CatalogFormView, mountOptions);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await wrapper.vm.$nextTick();
+
+    // 1. Verificar hidratación desde locationsList y gift_table hacia los campos del formulario
+    expect(wrapper.vm.localConfig.locations).toEqual({
+      ceremonyName: 'Parroquia San José',
+      ceremonyMapsUrl: 'https://maps.google.com/?q=ceremonia',
+      receptionName: 'Hacienda El Sol',
+      receptionMapsUrl: 'https://maps.google.com/?q=recepcion'
+    });
+    expect(wrapper.vm.localConfig.gifts).toEqual({
+      bankName: 'BBVA',
+      bankOwner: 'Sofía Ruiz',
+      clabe: '012180001234567890',
+      registryUrl1: 'https://www.amazon.com.mx/wedding/1',
+      registryUrl2: 'https://mesaderegalos.liverpool.com.mx/2'
+    });
+
+    // 2. Editar campos básicos desde el formulario guiado y guardar
+    wrapper.vm.localConfig.cover.title = 'Boda de Sofía y Diego';
+    wrapper.vm.localConfig.locations.ceremonyName = 'Catedral Metropolitana';
+    wrapper.vm.localConfig.gifts.bankName = 'Banorte';
+    wrapper.vm.localConfig.gifts.registryUrl1 = 'https://www.amazon.com.mx/wedding/updated';
+
+    await wrapper.vm.saveAllData();
+
+    expect(builderService.saveCustomData).toHaveBeenCalledTimes(1);
+    const [savedId, savedPayload] = builderService.saveCustomData.mock.calls[0];
+    expect(savedId).toBe('test-deployment-123');
+
+    // 3. Verificar conservación intacta de llaves no editadas por CatalogFormView
+    expect(savedPayload.blocks).toEqual(studioCustomData.blocks);
+    expect(savedPayload.protocol_words_1).toEqual(studioCustomData.protocol_words_1);
+    expect(savedPayload.invitation_text_1).toEqual(studioCustomData.invitation_text_1);
+    expect(savedPayload.has_photo_carousel).toBe(true);
+    expect(savedPayload.photo_carousel).toEqual(studioCustomData.photo_carousel);
+    expect(savedPayload.location).toEqual(studioCustomData.location);
+    expect(savedPayload.envelope).toEqual(studioCustomData.envelope);
+    expect(savedPayload.envelope_type).toBe('wax_gold');
+
+    // 4. Verificar propiedades avanzadas de cover y theme preservadas junto con el título editado
+    expect(savedPayload.cover.title).toBe('Boda de Sofía y Diego');
+    expect(savedPayload.cover.mediaType).toBe('video');
+    expect(savedPayload.cover.videoUrl).toBe('https://media.invitazyon.online/cover-video.mp4');
+    expect(savedPayload.cover.posterUrl).toBe('https://media.invitazyon.online/poster.jpg');
+    expect(savedPayload.cover.videoHasAudio).toBe(true);
+    expect(savedPayload.cover.frame_overlay).toBe('/frames/frame_gold.svg');
+    expect(savedPayload.cover.backgroundPositionX).toBe(35);
+    expect(savedPayload.cover.backgroundPositionY).toBe(65);
+    expect(savedPayload.cover.backgroundScale).toBe(115);
+    expect(savedPayload.cover.overlayOpacity).toBe(50);
+    expect(savedPayload.cover.titleSize).toBe(5.2);
+    expect(savedPayload.cover.subtitleColor).toBe('#fde68a');
+    expect(savedPayload.cover.headerLabelColor).toBe('#f8fafc');
+    expect(savedPayload.cover.dateColor).toBe('#fbbf24');
+
+    expect(savedPayload.theme.palette_id).toBe('champagne_gold');
+    expect(savedPayload.theme.block_style).toBe('glass');
+    expect(savedPayload.theme.divider_style).toBe('botanical');
+    expect(savedPayload.theme.content_bg_type).toBe('texture');
+    expect(savedPayload.theme.content_bg_texture).toBe('linen');
+
+    // 5. Verificar sincronización hacia locationsList (preservando la 3ª ubicación extra y metadatos)
+    expect(savedPayload.has_location).toBe(true);
+    expect(savedPayload.locationsList).toHaveLength(3);
+    expect(savedPayload.locationsList[0]).toMatchObject({
+      id: 'loc-1',
+      venueName: 'Catedral Metropolitana',
+      address: 'Av. Reforma 100',
+      zoom: 16
+    });
+    expect(savedPayload.locationsList[2]).toEqual(studioCustomData.locationsList[2]);
+
+    // 6. Verificar sincronización hacia gift_table (preservando cuentas y mesas adicionales)
+    expect(savedPayload.has_gift_table).toBe(true);
+    expect(savedPayload.gift_table.title).toBe('Mesa de Regalos Studio');
+    expect(savedPayload.gift_table.bank_accounts).toHaveLength(2);
+    expect(savedPayload.gift_table.bank_accounts[0]).toEqual({
+      bank: 'Banorte',
+      holder: 'Sofía Ruiz',
+      clabe: '012180001234567890'
+    });
+    expect(savedPayload.gift_table.bank_accounts[1]).toEqual(studioCustomData.gift_table.bank_accounts[1]);
+    expect(savedPayload.gift_table.gift_registries).toHaveLength(3);
+    expect(savedPayload.gift_table.gift_registries[0].url).toBe('https://www.amazon.com.mx/wedding/updated');
+    expect(savedPayload.gift_table.gift_registries[0].event_id).toBe('AMZ-1');
+    expect(savedPayload.gift_table.gift_registries[2]).toEqual(studioCustomData.gift_table.gift_registries[2]);
+  });
 });

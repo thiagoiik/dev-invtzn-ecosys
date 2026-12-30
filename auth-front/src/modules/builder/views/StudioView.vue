@@ -2172,7 +2172,7 @@
     <!-- Modal de Publicación del Administrador como Producto Comercial -->
     <div v-if="showAdminPublishModal" class="fixed inset-0 z-[200] flex items-center justify-center p-4 md:p-6">
       <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-md" @click="showAdminPublishModal = false"></div>
-      <div class="relative w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 md:p-8 flex flex-col gap-6 border border-slate-100 overflow-hidden">
+      <div class="relative w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-3xl shadow-2xl p-6 md:p-8 flex flex-col gap-6 border border-slate-100">
         <div class="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-pink-500 to-indigo-600"></div>
         
         <div class="text-center space-y-2">
@@ -2184,33 +2184,82 @@
         </div>
 
         <form @submit.prevent="submitAdminPublish" class="space-y-4">
-          <div class="form-group flex flex-col gap-1.5 text-left">
-            <label class="text-xs font-bold text-slate-600">Nombre del Producto</label>
+          <div class="flex flex-col gap-1.5 text-left">
+            <label class="text-xs font-bold text-slate-700">Nombre del Producto</label>
             <input 
               v-model="adminPublishForm.name" 
               type="text" 
               placeholder="Ej: Invitación Boda Clásica Oro" 
-              class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-slate-700 text-sm"
+              class="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 text-slate-800 placeholder:text-slate-400 text-sm"
               required 
             />
           </div>
 
-          <div class="form-group flex flex-col gap-1.5 text-left">
-            <label class="text-xs font-bold text-slate-600">Slug de la Plantilla (Único)</label>
+          <div class="flex flex-col gap-1.5 text-left">
+            <label class="text-xs font-bold text-slate-700">Slug de la Plantilla (Único)</label>
             <input 
               v-model="adminPublishForm.slug" 
               type="text" 
               placeholder="ej-invitacion-boda-oro" 
-              class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-slate-700 text-sm"
+              class="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 text-slate-800 placeholder:text-slate-400 text-sm"
               required 
             />
           </div>
 
-          <div class="form-group flex flex-col gap-1.5 text-left">
-            <label class="text-xs font-bold text-slate-600">Asociar a Sucursal / Tienda (Opcional)</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1.5 text-left">
+              <label class="text-xs font-bold text-slate-700">Precio Base (MXN)</label>
+              <input
+                v-model.number="adminPublishForm.base_price"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0"
+                class="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 text-slate-800 placeholder:text-slate-400 text-sm"
+                required
+              />
+            </div>
+
+            <div class="flex flex-col gap-1.5 text-left">
+              <label class="text-xs font-bold text-slate-700">Nivel / Plan</label>
+              <select
+                v-model="adminPublishForm.tier_level"
+                class="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 text-slate-800 text-sm"
+              >
+                <option value="">Auto-detectar</option>
+                <option value="BASIC">Básico</option>
+                <option value="STANDARD">Standard</option>
+                <option value="PREMIUM">Premium</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5 text-left">
+            <label class="text-xs font-bold text-slate-700">Modo de Edición para el Cliente</label>
+            <select
+              v-model="adminPublishForm.creation_mode"
+              class="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 text-slate-800 text-sm"
+            >
+              <option value="CATALOG">Formulario Guiado</option>
+              <option value="CANVAS">Estudio Libre</option>
+            </select>
+          </div>
+
+          <div class="flex flex-col gap-1.5 text-left">
+            <label class="text-xs font-bold text-slate-700">Descripción Corta (Opcional)</label>
+            <textarea
+              v-model="adminPublishForm.description"
+              rows="2"
+              placeholder="Ej: Diseño floral con sobre digital, cuenta regresiva y confirmación de asistencia."
+              class="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 text-slate-800 placeholder:text-slate-400 text-sm resize-none"
+            ></textarea>
+          </div>
+
+          <div class="flex flex-col gap-1.5 text-left">
+            <label class="text-xs font-bold text-slate-700">Asociar a Sucursal / Tienda (Opcional)</label>
             <select 
               v-model="adminPublishForm.store_id"
-              class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-slate-700 text-sm"
+              class="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 text-slate-800 text-sm"
             >
               <option :value="null">Ninguna (Catálogo Global B2C)</option>
               <option v-for="store in storesList" :key="store.id" :value="store.id">
@@ -2223,13 +2272,13 @@
             <button 
               type="button" 
               @click="showAdminPublishModal = false" 
-              class="btn btn-outline border-slate-200 text-slate-500 hover:bg-slate-50 flex-1 py-2.5 rounded-xl font-bold text-sm"
+              class="btn btn-outline border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900 flex-1 py-2.5 rounded-xl font-bold text-sm"
             >
               Cancelar
             </button>
             <button 
               type="submit" 
-              class="btn bg-indigo-600 hover:bg-indigo-700 text-white flex-1 py-2.5 rounded-xl font-bold text-sm shadow-md"
+              class="btn bg-indigo-600 hover:bg-indigo-700 text-white border-none flex-1 py-2.5 rounded-xl font-bold text-sm shadow-md"
             >
               Crear Producto 🛒
             </button>
@@ -2315,7 +2364,11 @@ const reviewForm = ref({
 const adminPublishForm = ref({
   name: '',
   slug: '',
-  store_id: null
+  store_id: null,
+  base_price: 799,
+  tier_level: '',
+  creation_mode: 'CATALOG',
+  description: ''
 });
 
 // Modal de confirmación premium reusable
@@ -2646,7 +2699,7 @@ onMounted(async () => {
         if (custom.music) {
           localConfig.value.music = { ...localConfig.value.music, ...custom.music };
         }
-        if (custom.theme) {
+        if (custom.theme && typeof custom.theme === 'object' && !Array.isArray(custom.theme)) {
           localConfig.value.theme = { ...localConfig.value.theme, ...custom.theme };
         }
         if (custom.gift_table) {
@@ -2781,9 +2834,15 @@ const saveSlug = async () => {
 const handlePublishClick = () => {
   const role = authStore?.role;
   if (role === 'ADMIN') {
-    adminPublishForm.value.name = localConfig.value.cover.title || '';
-    adminPublishForm.value.slug = deploymentSlug.value || '';
-    adminPublishForm.value.store_id = null;
+    adminPublishForm.value = {
+      name: localConfig.value.cover.title || '',
+      slug: deploymentSlug.value || '',
+      store_id: null,
+      base_price: 799,
+      tier_level: '',
+      creation_mode: 'CATALOG',
+      description: ''
+    };
     showAdminPublishModal.value = true;
   } else if (role === 'DESIGNER') {
     confirmRequestReview();
@@ -2883,8 +2942,20 @@ const submitAdminPublish = async () => {
     toast.error('El nombre y el slug son requeridos.');
     return;
   }
+  const rawPrice = adminPublishForm.value.base_price;
+  const normalizedPrice =
+    rawPrice === '' || rawPrice === null || rawPrice === undefined || Number.isNaN(Number(rawPrice))
+      ? 0
+      : Number(rawPrice);
+
   try {
-    const res = await builderService.publishProduct(deploymentId, adminPublishForm.value);
+    const payload = {
+      ...adminPublishForm.value,
+      base_price: normalizedPrice
+    };
+    const res = await builderService.publishProduct(deploymentId, payload);
+    deploymentStatus.value = 'ACTIVE';
+    deploymentSlug.value = res?.data?.slug || adminPublishForm.value.slug;
     toast.success('¡Producto comercial creado exitosamente!');
     showAdminPublishModal.value = false;
   } catch (e) {
@@ -3773,21 +3844,21 @@ onBeforeUnmount(() => {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.form-group {
+.config-form .form-group {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
-.form-group label {
+.config-form .form-group label {
   font-size: 0.8rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: #94a3b8;
 }
-.form-group input[type="text"],
-.form-group input[type="url"],
-.form-group input[type="datetime-local"] {
+.config-form .form-group input[type="text"],
+.config-form .form-group input[type="url"],
+.config-form .form-group input[type="datetime-local"] {
   background: #020617;
   border: 1px solid #1e293b;
   color: white;
@@ -3797,7 +3868,7 @@ onBeforeUnmount(() => {
   font-size: 0.9rem;
   width: 100%;
 }
-.form-group input:focus {
+.config-form .form-group input:focus {
   outline: none;
   border-color: #38bdf8;
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.15);

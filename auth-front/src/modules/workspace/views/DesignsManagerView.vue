@@ -15,57 +15,70 @@
             v-model="searchQuery" 
             type="text" 
             placeholder="Buscar por ID, Slug o Cliente..." 
-            class="input input-bordered w-full pl-9 h-11 rounded-xl text-sm"
+            class="input input-bordered bg-white text-slate-800 border-slate-300 placeholder:text-slate-400 w-full pl-9 h-11 rounded-xl text-sm"
           />
         </div>
-        <button @click="loadDeployments" class="btn btn-ghost bg-slate-50 hover:bg-slate-100 border border-slate-200 h-11 px-4 rounded-xl flex items-center gap-2" :disabled="loading">
+        <button @click="loadDeployments" class="btn btn-ghost bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border border-slate-300 h-11 px-4 rounded-xl flex items-center gap-2" :disabled="loading">
           <span>🔄</span> Actualizar
         </button>
       </div>
     </div>
 
     <!-- Pestañas Horizontes de Tiempo -->
-    <div class="tabs tabs-boxed bg-slate-100 p-1.5 rounded-2xl flex flex-wrap gap-1">
+    <div class="tabs tabs-boxed bg-slate-200/80 p-1.5 rounded-2xl flex flex-wrap gap-1">
       <button 
         class="tab flex-1 h-11 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all"
-        :class="{ 'tab-active bg-white text-primary shadow-sm': activeTab === 'design' }"
+        :class="activeTab === 'design' ? 'tab-active bg-white text-primary shadow-sm' : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'"
+        data-testid="tab-design"
         @click="activeTab = 'design'"
       >
         🛠️ En Diseño
-        <span class="badge badge-sm" :class="activeTab === 'design' ? 'badge-primary text-white' : 'badge-ghost'">
+        <span class="badge badge-sm border-none font-bold" :class="activeTab === 'design' ? 'badge-primary text-white' : 'bg-slate-300 text-slate-800'">
           {{ filteredGroupedDeployments.design.length }}
+        </span>
+      </button>
+
+      <button 
+        class="tab flex-1 h-11 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all"
+        :class="activeTab === 'templates' ? 'tab-active bg-white text-primary shadow-sm' : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'"
+        data-testid="tab-templates"
+        @click="activeTab = 'templates'"
+      >
+        🎨 Plantillas de Catálogo
+        <span class="badge badge-sm border-none font-bold" :class="activeTab === 'templates' ? 'badge-primary text-white' : 'bg-slate-300 text-slate-800'">
+          {{ filteredGroupedDeployments.templates.length }}
         </span>
       </button>
       
       <button 
         class="tab flex-1 h-11 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all"
-        :class="{ 'tab-active bg-white text-primary shadow-sm': activeTab === 'active' }"
+        :class="activeTab === 'active' ? 'tab-active bg-white text-primary shadow-sm' : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'"
         @click="activeTab = 'active'"
       >
         🟢 Activas (Pre-Evento)
-        <span class="badge badge-sm" :class="activeTab === 'active' ? 'badge-primary text-white' : 'badge-ghost'">
+        <span class="badge badge-sm border-none font-bold" :class="activeTab === 'active' ? 'badge-primary text-white' : 'bg-slate-300 text-slate-800'">
           {{ filteredGroupedDeployments.active.length }}
         </span>
       </button>
       
       <button 
         class="tab flex-1 h-11 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all"
-        :class="{ 'tab-active bg-white text-primary shadow-sm': activeTab === 'postEvent' }"
+        :class="activeTab === 'postEvent' ? 'tab-active bg-white text-primary shadow-sm' : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'"
         @click="activeTab = 'postEvent'"
       >
         🌅 Post-Evento
-        <span class="badge badge-sm" :class="activeTab === 'postEvent' ? 'badge-primary text-white' : 'badge-ghost'">
+        <span class="badge badge-sm border-none font-bold" :class="activeTab === 'postEvent' ? 'badge-primary text-white' : 'bg-slate-300 text-slate-800'">
           {{ filteredGroupedDeployments.postEvent.length }}
         </span>
       </button>
       
       <button 
         class="tab flex-1 h-11 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all"
-        :class="{ 'tab-active bg-white text-primary shadow-sm': activeTab === 'archived' }"
+        :class="activeTab === 'archived' ? 'tab-active bg-white text-primary shadow-sm' : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'"
         @click="activeTab = 'archived'"
       >
         📦 Archivadas
-        <span class="badge badge-sm" :class="activeTab === 'archived' ? 'badge-primary text-white' : 'badge-ghost'">
+        <span class="badge badge-sm border-none font-bold" :class="activeTab === 'archived' ? 'badge-primary text-white' : 'bg-slate-300 text-slate-800'">
           {{ filteredGroupedDeployments.archived.length }}
         </span>
       </button>
@@ -83,9 +96,9 @@
       </div>
 
       <div v-else class="overflow-x-auto">
-        <table class="table w-full table-zebra">
+        <table class="table w-full bg-white text-slate-700">
           <thead>
-            <tr class="bg-slate-50/75 text-slate-600 font-bold border-b border-slate-200">
+            <tr class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
               <th class="px-6 py-4">ID</th>
               <th class="px-6 py-4">Cliente / Producto</th>
               <th class="px-6 py-4">Modo de Creación</th>
@@ -96,7 +109,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="dep in currentTabList" :key="dep.id" class="border-b border-slate-100 hover:bg-slate-50/50 transition-colors">
+            <tr v-for="dep in currentTabList" :key="dep.id" class="border-b border-slate-100 odd:bg-white even:bg-slate-50 hover:bg-slate-100/70 transition-colors">
               <td class="px-6 py-4 font-bold text-slate-700">#{{ dep.id }}</td>
               <td class="px-6 py-4">
                 <div class="font-bold text-slate-800">Usuario ID: {{ dep.user || 'Anónimo' }}</div>
@@ -114,7 +127,10 @@
                 {{ formatEventDate(dep) }}
               </td>
               <td class="px-6 py-4 text-xs">
-                <span v-if="dep.is_paid" class="badge badge-success text-white font-bold gap-1 px-2.5">
+                <span v-if="dep.status === 'ACTIVE'" class="badge bg-indigo-600 text-white border-none font-bold gap-1 px-2.5" data-testid="status-badge-template">
+                  🎨 PLANTILLA
+                </span>
+                <span v-else-if="dep.is_paid" class="badge badge-success text-white font-bold gap-1 px-2.5">
                   ✅ PAGADA
                 </span>
                 <span v-else class="badge badge-warning text-amber-950 font-bold gap-1 px-2.5">
@@ -130,12 +146,12 @@
               <td class="px-6 py-4 text-right">
                 <div class="flex justify-end gap-1">
                   <!-- Previsualizar -->
-                  <a v-if="dep.slug" :href="'/i/' + dep.slug" target="_blank" class="btn btn-xs btn-outline btn-square text-base" title="Ver en vivo">
+                  <a v-if="dep.slug" :href="'/i/' + dep.slug" target="_blank" class="btn btn-xs btn-outline border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900 btn-square text-base" title="Ver en vivo">
                     👁️
                   </a>
                   
                   <!-- Métricas -->
-                  <button @click="onShowMetrics(dep.id)" class="btn btn-xs btn-outline btn-square text-base" title="Ver Métricas">
+                  <button @click="onShowMetrics(dep.id)" class="btn btn-xs btn-outline border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900 btn-square text-base" title="Ver Métricas">
                     📊
                   </button>
                   
@@ -145,12 +161,20 @@
                   </router-link>
                   
                   <!-- Activar Pago -->
-                  <button v-if="!dep.is_paid" @click="onPay(dep)" class="btn btn-xs btn-success text-white font-bold px-3.5" title="Marcar como Pagada">
+                  <button v-if="!dep.is_paid && dep.status !== 'ACTIVE'" @click="onPay(dep)" class="btn btn-xs btn-success text-white font-bold px-3.5" title="Marcar como Pagada" data-testid="btn-activate">
                     Activar
                   </button>
 
-                  <!-- Eliminar -->
-                  <button @click="onDelete(dep.id)" class="btn btn-xs btn-error text-white btn-square text-base" title="Eliminar Diseño">
+                  <!-- Protección de Plantilla o Botón Eliminar -->
+                  <span
+                    v-if="dep.status === 'ACTIVE'"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-bold cursor-not-allowed select-none"
+                    title="Plantilla protegida por el catálogo. Para desactivarla, archiva su producto en Catálogo de Productos."
+                    data-testid="template-protected-badge"
+                  >
+                    🔒 Protegida
+                  </span>
+                  <button v-else @click="onDelete(dep.id)" class="btn btn-xs btn-error text-white btn-square text-base" title="Eliminar Diseño" data-testid="btn-delete">
                     🗑️
                   </button>
                 </div>
@@ -224,6 +248,7 @@ const groupedDeployments = computed(() => {
   const now = new Date();
   const groups = {
     design: [],
+    templates: [],
     active: [],
     postEvent: [],
     archived: []
@@ -231,7 +256,9 @@ const groupedDeployments = computed(() => {
 
   deployments.value.forEach(dep => {
     const status = dep.status || 'DRAFT';
-    if (status === 'EXPIRED') {
+    if (status === 'ACTIVE') {
+      groups.templates.push(dep);
+    } else if (status === 'EXPIRED') {
       groups.archived.push(dep);
     } else if (status === 'DRAFT') {
       groups.design.push(dep);
@@ -268,6 +295,7 @@ const filteredGroupedDeployments = computed(() => {
 
   return {
     design: filterList(allGroups.design),
+    templates: filterList(allGroups.templates),
     active: filterList(allGroups.active),
     postEvent: filterList(allGroups.postEvent),
     archived: filterList(allGroups.archived)
@@ -279,6 +307,11 @@ const currentTabList = computed(() => {
 });
 
 const onDelete = async (id) => {
+  const target = deployments.value.find(dep => dep.id === id);
+  if (target?.status === 'ACTIVE') {
+    toast.warning('Esta plantilla está protegida por el catálogo y no se puede eliminar aquí.');
+    return;
+  }
   if (confirm(`¿Estás seguro de que quieres eliminar el diseño #${id}? Esta acción es irreversible.`)) {
     try {
       const { deploymentService } = await import('@/modules/ecommerce/services/deploymentService');
