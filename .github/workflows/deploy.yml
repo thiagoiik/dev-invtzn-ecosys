@@ -221,15 +221,13 @@ jobs:
             docker compose --env-file ../.env -f docker-compose.prod.yml pull
             docker compose --env-file ../.env -f docker-compose.prod.yml up -d --force-recreate
             
-            # Correr migraciones en caliente
+            # Correr migraciones en caliente (collectstatic ya se ejecuta durante el docker build)
             cd /home/${{ secrets.SSH_USER }}/ecosys/auth-service
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T auth-service-api python manage.py migrate
-            docker compose --env-file ../.env -f docker-compose.prod.yml exec -T auth-service-api python manage.py collectstatic --noinput
             
             cd /home/${{ secrets.SSH_USER }}/ecosys/api-invtzn
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate --database=telemetry_db
-            docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py collectstatic --noinput
             
             # Limpiar imágenes huérfanas
             docker image prune -f
@@ -329,15 +327,13 @@ jobs:
             docker compose --env-file ../.env -f docker-compose.prod.yml pull
             docker compose --env-file ../.env -f docker-compose.prod.yml up -d --force-recreate
             
-            # Correr migraciones y recolectar estáticos
+            # Correr migraciones en caliente (collectstatic ya se ejecuta durante el docker build)
             cd /home/${{ secrets.SSH_USER }}/ecosys/auth-service
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T auth-service-api python manage.py migrate
-            docker compose --env-file ../.env -f docker-compose.prod.yml exec -T auth-service-api python manage.py collectstatic --noinput
             
             cd /home/${{ secrets.SSH_USER }}/ecosys/api-invtzn
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate
             docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py migrate --database=telemetry_db
-            docker compose --env-file ../.env -f docker-compose.prod.yml exec -T invtzn-service-api python manage.py collectstatic --noinput
             
             # Limpiar imágenes obsoletas
             docker image prune -f

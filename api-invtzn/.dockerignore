@@ -10,6 +10,8 @@ env/
 # Archivos locales de desarrollo o sistema
 db.sqlite3
 .env
+media/
+staticfiles/
 Dockerfile
 docker-compose.yml
 dist/
