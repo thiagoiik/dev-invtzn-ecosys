@@ -23,12 +23,19 @@
           </p>
 
           <div class="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 pt-4 transition-transform duration-700 ease-in-out">
-            <router-link to="/catalog" class="btn btn-primary btn-lg shadow-xl shadow-primary/20 hover:scale-105 transition-all">
+            <button
+              type="button"
+              @click="$emit('explore')"
+              class="btn btn-primary btn-lg shadow-xl shadow-primary/20 hover:scale-105 transition-all"
+            >
               Explorar Catálogo
+            </button>
+            <router-link
+              to="/precios"
+              class="btn btn-outline border-slate-700 text-slate-300 hover:bg-slate-900 hover:text-white btn-lg"
+            >
+              Ver Planes y Precios
             </router-link>
-            <a href="/catalog" class="btn btn-outline border-slate-700 text-slate-300 hover:bg-slate-900 btn-lg">
-              Ver Demo Live
-            </a>
           </div>
         </div>
 

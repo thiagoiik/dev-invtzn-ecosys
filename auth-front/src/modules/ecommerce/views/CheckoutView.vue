@@ -127,7 +127,7 @@
                 v-model="shippingAddress.recipient_name"
                 type="text" 
                 placeholder="Ej. Juan Pérez López"
-                class="w-full h-12 px-4 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 text-sm font-semibold"
+                class="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 placeholder:text-slate-400 text-sm font-semibold"
                 required
               />
             </div>
@@ -142,7 +142,7 @@
                 v-model="shippingAddress.address_line1"
                 type="text" 
                 placeholder="Ej. Av. Reforma 123 Int 4B"
-                class="w-full h-12 px-4 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 text-sm font-semibold"
+                class="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 placeholder:text-slate-400 text-sm font-semibold"
                 required
               />
             </div>
@@ -157,7 +157,7 @@
                 v-model="shippingAddress.address_line2"
                 type="text" 
                 placeholder="Ej. Col. Juárez, portón negro"
-                class="w-full h-12 px-4 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 text-sm font-semibold"
+                class="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 placeholder:text-slate-400 text-sm font-semibold"
               />
             </div>
 
@@ -171,7 +171,7 @@
                 v-model="shippingAddress.city"
                 type="text" 
                 placeholder="Ej. Monterrey"
-                class="w-full h-12 px-4 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 text-sm font-semibold"
+                class="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 placeholder:text-slate-400 text-sm font-semibold"
                 required
               />
             </div>
@@ -186,7 +186,7 @@
                 v-model="shippingAddress.state"
                 type="text" 
                 placeholder="Ej. Nuevo León"
-                class="w-full h-12 px-4 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 text-sm font-semibold"
+                class="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 placeholder:text-slate-400 text-sm font-semibold"
                 required
               />
             </div>
@@ -202,7 +202,7 @@
                 type="text" 
                 placeholder="Ej. 64000"
                 maxlength="5"
-                class="w-full h-12 px-4 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 text-sm font-semibold"
+                class="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 placeholder:text-slate-400 text-sm font-semibold"
                 required
               />
             </div>
@@ -217,7 +217,7 @@
                 v-model="shippingAddress.phone"
                 type="tel" 
                 placeholder="Ej. 8112345678"
-                class="w-full h-12 px-4 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 text-sm font-semibold"
+                class="w-full h-12 px-4 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none text-slate-700 placeholder:text-slate-400 text-sm font-semibold"
                 required
               />
             </div>
@@ -264,12 +264,12 @@
                     v-model="couponCode" 
                     type="text" 
                     placeholder="Código de Descuento" 
-                    class="input input-sm input-bordered w-full uppercase font-bold text-slate-700" 
+                    class="input input-sm input-bordered w-full uppercase font-bold bg-white text-slate-800 border-slate-300 placeholder:text-slate-400" 
                     :disabled="validatingCoupon"
                     @keyup.enter="validateCoupon"
                   />
                   <button 
-                    class="btn btn-sm btn-neutral" 
+                    class="btn btn-sm bg-slate-800 hover:bg-slate-900 text-white border-none disabled:bg-slate-200 disabled:text-slate-500" 
                     @click="validateCoupon" 
                     :disabled="!couponCode || validatingCoupon"
                   >
@@ -413,17 +413,28 @@ const totalPrice = computed(() => {
 onMounted(async () => {
   try {
     const productId = route.params.id;
-    const response = await catalogService.fetchProducts();
-    const allProducts = response.data;
-    
-    product.value = allProducts.find(p => p.id === parseInt(productId));
-    
+    const [detailResult, listResult] = await Promise.allSettled([
+      catalogService.fetchProductById(productId),
+      catalogService.fetchProducts()
+    ]);
+
+    const allProducts =
+      listResult.status === 'fulfilled' && Array.isArray(listResult.value?.data)
+        ? listResult.value.data
+        : [];
+
+    if (detailResult.status === 'fulfilled' && detailResult.value?.data) {
+      product.value = detailResult.value.data;
+    } else {
+      product.value = allProducts.find(p => String(p.id) === String(productId)) || null;
+    }
+
     if (!product.value) {
       toast.error('Producto no válido');
       router.push('/catalog');
       return;
     }
-    
+
     // Recuperar add-ons guardados
     const addonsJson = localStorage.getItem('selected_addon_ids');
     if (addonsJson) {
@@ -521,9 +532,22 @@ const initiateStripePayment = async () => {
 
   loading.value = true;
   try {
-    // 2. Recuperar ID de diseño si viene de un Sandbox
-    const deploymentId = localStorage.getItem('pending_sandbox_id');
-    
+    // 2. Recuperar borrador pendiente solo si corresponde a este producto (o si es un pase/upgrade sin plantilla)
+    const rawSandboxId = localStorage.getItem('pending_sandbox_id');
+    const rawSandboxProductId = localStorage.getItem('pending_sandbox_product_id');
+    let deploymentId = rawSandboxId;
+
+    if (
+      product.value?.has_template === true &&
+      rawSandboxProductId &&
+      String(rawSandboxProductId) !== String(product.value.id)
+    ) {
+      // El borrador pertenece a otra plantilla distinta: no reutilizarlo para evitar colisiones
+      deploymentId = null;
+      localStorage.removeItem('pending_sandbox_id');
+      localStorage.removeItem('pending_sandbox_product_id');
+    }
+
     // 3. Construir items de la orden para el backend multi-producto
     const items = [
       {
@@ -565,13 +589,16 @@ const initiateStripePayment = async () => {
     const orderRes = await orderService.createOrder(orderPayload);
     const orderId = orderRes.data.id;
     
-    // Limpiar el sandbox y addons pendientes una vez que ya se creó la orden
-    if (deploymentId) localStorage.removeItem('pending_sandbox_id');
+    // Limpiar el borrador y addons pendientes una vez que ya se creó la orden
+    if (deploymentId) {
+      localStorage.removeItem('pending_sandbox_id');
+      localStorage.removeItem('pending_sandbox_product_id');
+    }
     localStorage.removeItem('selected_addon_ids');
     
-    // 5. Generar Link de Stripe
+    // 5. Generar Link de Stripe (ruta real /builder/:id)
     const successUrl = deploymentId 
-      ? `${window.location.origin}/studio/${deploymentId}?payment=success`
+      ? `${window.location.origin}/builder/${deploymentId}?payment=success`
       : `${window.location.origin}/dashboard?payment=success`;
     const cancelUrl = `${window.location.origin}/checkout/${product.value.id}?payment=cancel`;
     

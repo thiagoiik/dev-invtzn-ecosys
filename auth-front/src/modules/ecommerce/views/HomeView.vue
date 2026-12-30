@@ -501,8 +501,12 @@ onMounted(async () => {
   window.addEventListener('scroll', handleScroll);
   try {
     const response = await catalogService.fetchProducts();
-    const allProducts = response.data || [];
-    featuredProduct.value = allProducts.find(p => p.has_template && p.is_featured_on_landing) || allProducts.find(p => p.has_template);
+    const allProducts = Array.isArray(response?.data) ? response.data : [];
+    const activeProducts = allProducts.filter(p => p.is_active !== false);
+    featuredProduct.value =
+      activeProducts.find(p => p.has_template && (p.display_pcard || p.is_featured_on_landing)) ||
+      activeProducts.find(p => p.has_template) ||
+      null;
   } catch (error) {
     console.error('Error al cargar producto destacado en Home:', error);
   }
