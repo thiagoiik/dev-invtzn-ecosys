@@ -14,18 +14,55 @@
       </button>
     </div>
 
+    <!-- Filtro rápido por estado -->
+    <div class="flex flex-wrap items-center gap-2 bg-white p-3 rounded-2xl shadow-sm border border-slate-200">
+      <button
+        type="button"
+        data-testid="filter-all"
+        @click="statusFilter = 'all'"
+        :class="[
+          'btn btn-sm rounded-xl font-bold text-xs border-none',
+          statusFilter === 'all' ? 'btn-primary text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+        ]"
+      >
+        Todos ({{ products.length }})
+      </button>
+      <button
+        type="button"
+        data-testid="filter-active"
+        @click="statusFilter = 'active'"
+        :class="[
+          'btn btn-sm rounded-xl font-bold text-xs border-none',
+          statusFilter === 'active' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+        ]"
+      >
+        Activos ({{ activeProductsCount }})
+      </button>
+      <button
+        type="button"
+        data-testid="filter-inactive"
+        @click="statusFilter = 'inactive'"
+        :class="[
+          'btn btn-sm rounded-xl font-bold text-xs border-none',
+          statusFilter === 'inactive' ? 'bg-slate-700 hover:bg-slate-800 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+        ]"
+      >
+        Inactivos ({{ inactiveProductsCount }})
+      </button>
+    </div>
+
     <!-- Table List of Products -->
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
       <div v-if="loading" class="flex justify-center items-center p-12">
         <span class="loading loading-spinner loading-lg text-primary"></span>
       </div>
-      <div v-else-if="products.length === 0" class="p-12 text-center text-slate-400">
-        <p class="italic">No se encontraron productos registrados en el sistema.</p>
+      <div v-else-if="filteredProducts.length === 0" class="p-12 text-center text-slate-500">
+        <p class="italic">No se encontraron productos registrados para este filtro.</p>
       </div>
       <div v-else class="overflow-x-auto">
-        <table class="table table-zebra w-full">
+        <table class="table w-full bg-white text-slate-700">
           <thead>
-            <tr class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+            <tr class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
               <th class="px-6 py-4">SKU / ID</th>
               <th class="px-6 py-4">Nombre</th>
               <th class="px-6 py-4">Tipo</th>
@@ -36,7 +73,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="product in products" :key="product.id" class="border-b border-slate-100 hover:bg-slate-50/55 transition-colors">
+            <tr v-for="product in filteredProducts" :key="product.id" class="border-b border-slate-100 odd:bg-white even:bg-slate-50 hover:bg-slate-100/70 transition-colors">
               <td class="px-6 py-4 font-mono text-xs">
                 <span class="font-bold text-slate-700">{{ product.sku || 'N/A' }}</span>
                 <span class="text-slate-400 block text-[10px]">ID: {{ product.id }}</span>
@@ -44,6 +81,16 @@
               <td class="px-6 py-4">
                 <div class="font-bold text-slate-800">{{ product.name }}</div>
                 <div class="text-xs text-slate-400 max-w-xs truncate">{{ product.description }}</div>
+                <a
+                  v-if="product.template_slug"
+                  :href="`/i/${product.template_slug}`"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :data-testid="`product-demo-link-${product.id}`"
+                  class="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline mt-1"
+                >
+                  👁️ Ver demo (/i/{{ product.template_slug }})
+                </a>
               </td>
               <td class="px-6 py-4 text-xs">
                 <span :class="[
@@ -57,9 +104,9 @@
               </td>
               <td class="px-6 py-4 text-xs">
                 <span :class="[
-                  'badge badge-sm font-black',
-                  product.tier_level === 'PREMIUM' ? 'badge-primary' :
-                  product.tier_level === 'STANDARD' ? 'badge-info' : 'badge-ghost'
+                  'badge badge-sm font-black border-none',
+                  product.tier_level === 'PREMIUM' ? 'badge-primary text-white' :
+                  product.tier_level === 'STANDARD' ? 'badge-info text-white' : 'bg-slate-200 text-slate-700'
                 ]">
                   {{ product.tier_level }}
                 </span>
@@ -68,12 +115,26 @@
                 ${{ parseFloat(product.base_price).toFixed(2) }}
               </td>
               <td class="px-6 py-4 text-center">
-                <div :class="['badge badge-sm font-bold', product.is_active ? 'badge-success text-white' : 'badge-ghost']">
+                <div :class="['badge badge-sm font-bold border-none', product.is_active ? 'badge-success text-white' : 'bg-slate-200 text-slate-700']">
                   {{ product.is_active ? 'Activo' : 'Inactivo' }}
                 </div>
               </td>
               <td class="px-6 py-4 text-right">
                 <div class="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    :data-testid="`toggle-active-btn-${product.id}`"
+                    :disabled="togglingId === product.id"
+                    :class="[
+                      'btn btn-xs',
+                      product.is_active
+                        ? 'btn-outline border-amber-500 text-amber-700 hover:bg-amber-500 hover:text-white'
+                        : 'btn-outline border-emerald-600 text-emerald-700 hover:bg-emerald-600 hover:text-white'
+                    ]"
+                    @click="toggleProductActive(product)"
+                  >
+                    {{ product.is_active ? 'Archivar' : 'Reactivar' }}
+                  </button>
                   <button class="btn btn-xs btn-outline btn-primary" @click="openEditDrawer(product)">
                     Editar
                   </button>
@@ -108,20 +169,20 @@
               </div>
 
               <!-- Drawer Content / Form -->
-              <form @submit.prevent="saveProduct" class="flex-1 p-6 space-y-5">
+              <form @submit.prevent="saveProduct" class="flex-1 p-6 space-y-5 text-slate-800">
                 <div class="form-control w-full">
                   <label class="label"><span class="label-text font-bold text-slate-700">Nombre del Producto</span></label>
-                  <input v-model="form.name" type="text" placeholder="Ej: Invitación Premium" class="input input-bordered w-full" required />
+                  <input v-model="form.name" type="text" placeholder="Ej: Invitación Premium" class="input input-bordered bg-white text-slate-800 border-slate-300 placeholder:text-slate-400 w-full" required />
                 </div>
 
                 <div class="grid grid-cols-2 gap-4">
                   <div class="form-control w-full">
                     <label class="label"><span class="label-text font-bold text-slate-700">SKU</span></label>
-                    <input v-model="form.sku" type="text" placeholder="INV-PRM-01" class="input input-bordered w-full" />
+                    <input v-model="form.sku" type="text" placeholder="INV-PRM-01" class="input input-bordered bg-white text-slate-800 border-slate-300 placeholder:text-slate-400 w-full" />
                   </div>
                   <div class="form-control w-full">
                     <label class="label"><span class="label-text font-bold text-slate-700">Tipo de Producto</span></label>
-                    <select v-model="form.product_type" class="select select-bordered w-full">
+                    <select v-model="form.product_type" class="select select-bordered bg-white text-slate-800 border-slate-300 w-full">
                       <option value="DIGITAL">Invitación Digital</option>
                       <option value="PHYSICAL">Producto Físico</option>
                       <option value="SERVICE">Servicio / Boutique</option>
@@ -132,22 +193,22 @@
                 <div class="grid grid-cols-3 gap-3">
                   <div class="form-control w-full">
                     <label class="label"><span class="label-text font-bold text-slate-700">Precio Base</span></label>
-                    <input v-model.number="form.base_price" type="number" step="0.01" class="input input-bordered w-full" required />
+                    <input v-model.number="form.base_price" type="number" step="0.01" class="input input-bordered bg-white text-slate-800 border-slate-300 w-full" required />
                   </div>
                   <div class="form-control w-full">
                     <label class="label"><span class="label-text font-bold text-slate-700">Costo</span></label>
-                    <input v-model.number="form.cost_price" type="number" step="0.01" class="input input-bordered w-full" />
+                    <input v-model.number="form.cost_price" type="number" step="0.01" class="input input-bordered bg-white text-slate-800 border-slate-300 w-full" />
                   </div>
                   <div class="form-control w-full">
                     <label class="label"><span class="label-text font-bold text-slate-700">IVA Rate</span></label>
-                    <input v-model.number="form.tax_rate" type="number" step="0.01" class="input input-bordered w-full" />
+                    <input v-model.number="form.tax_rate" type="number" step="0.01" class="input input-bordered bg-white text-slate-800 border-slate-300 w-full" />
                   </div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-4">
                   <div class="form-control w-full">
                     <label class="label"><span class="label-text font-bold text-slate-700">Tier Comercial</span></label>
-                    <select v-model="form.tier_level" class="select select-bordered w-full">
+                    <select v-model="form.tier_level" class="select select-bordered bg-white text-slate-800 border-slate-300 w-full">
                       <option value="BASIC">Básico / Gratis</option>
                       <option value="STANDARD">Standard</option>
                       <option value="PREMIUM">Premium</option>
@@ -155,19 +216,19 @@
                   </div>
                   <div class="form-control w-full">
                     <label class="label"><span class="label-text font-bold text-slate-700">Cantidad Stock</span></label>
-                    <input v-model.number="form.stock_quantity" type="number" class="input input-bordered w-full" />
+                    <input v-model.number="form.stock_quantity" type="number" class="input input-bordered bg-white text-slate-800 border-slate-300 w-full" />
                   </div>
                 </div>
 
                 <div v-if="form.product_type === 'DIGITAL'" class="form-control w-full">
                   <label class="label"><span class="label-text font-bold text-slate-700">Slug de Plantilla (Lienzo Maestro)</span></label>
-                  <input v-model="form.template_slug" type="text" placeholder="Ej: boda-elegante-oro" class="input input-bordered w-full" />
-                  <p class="text-[10px] text-slate-400 mt-1">El slug del lienzo maestro que se clonará automáticamente al comprar o probar este producto.</p>
+                  <input v-model="form.template_slug" type="text" placeholder="Ej: boda-elegante-oro" class="input input-bordered bg-white text-slate-800 border-slate-300 placeholder:text-slate-400 w-full" />
+                  <p class="text-[10px] text-slate-500 mt-1">El slug del lienzo maestro que se clonará automáticamente al comprar o probar este producto.</p>
                 </div>
 
                 <div class="form-control w-full">
                   <label class="label"><span class="label-text font-bold text-slate-700">Descripción</span></label>
-                  <textarea v-model="form.description" placeholder="Ingresa los detalles o descripción corta del producto..." class="textarea textarea-bordered w-full h-24"></textarea>
+                  <textarea v-model="form.description" placeholder="Ingresa los detalles o descripción corta del producto..." class="textarea textarea-bordered bg-white text-slate-800 border-slate-300 placeholder:text-slate-400 w-full h-24"></textarea>
                 </div>
 
                 <!-- Checkboxes Config -->
@@ -197,7 +258,7 @@
 
                 <!-- Drawer Footer Actions -->
                 <div class="pt-4 border-t border-slate-100 flex justify-end gap-3">
-                  <button type="button" class="btn btn-ghost" @click="closeDrawer">Cancelar</button>
+                  <button type="button" class="btn btn-ghost text-slate-700 hover:bg-slate-100" @click="closeDrawer">Cancelar</button>
                   <button type="submit" class="btn btn-primary" :disabled="saving">
                     <span v-if="saving" class="loading loading-spinner"></span>
                     Guardar Producto
@@ -215,7 +276,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useToast } from 'vue-toastification';
 import invtznClient from '@/core/api/invtznClient';
 
@@ -223,6 +284,21 @@ const toast = useToast();
 const products = ref([]);
 const loading = ref(false);
 const saving = ref(false);
+const togglingId = ref(null);
+const statusFilter = ref('all'); // 'all' | 'active' | 'inactive'
+
+const activeProductsCount = computed(() => products.value.filter(p => p.is_active).length);
+const inactiveProductsCount = computed(() => products.value.filter(p => !p.is_active).length);
+
+const filteredProducts = computed(() => {
+  if (statusFilter.value === 'active') {
+    return products.value.filter(p => p.is_active);
+  }
+  if (statusFilter.value === 'inactive') {
+    return products.value.filter(p => !p.is_active);
+  }
+  return products.value;
+});
 
 const drawerOpen = ref(false);
 const isEditMode = ref(false);
@@ -249,12 +325,33 @@ const form = ref({
 const fetchProducts = async () => {
   loading.value = true;
   try {
-    const res = await invtznClient.get('products/');
+    const res = await invtznClient.get('products/', {
+      params: { include_inactive: 1 }
+    });
     products.value = res.data;
   } catch (error) {
     toast.error('Error al cargar la lista de productos.');
   } finally {
     loading.value = false;
+  }
+};
+
+const toggleProductActive = async (product) => {
+  const nextActive = !product.is_active;
+  togglingId.value = product.id;
+  try {
+    const res = await invtznClient.patch(`products/${product.id}/`, {
+      is_active: nextActive
+    });
+    const target = products.value.find(p => p.id === product.id);
+    if (target) {
+      target.is_active = res?.data?.is_active ?? nextActive;
+    }
+    toast.success(nextActive ? 'Producto reactivado con éxito.' : 'Producto archivado con éxito.');
+  } catch (error) {
+    toast.error('No se pudo actualizar el estado del producto.');
+  } finally {
+    togglingId.value = null;
   }
 };
 

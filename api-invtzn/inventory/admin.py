@@ -18,21 +18,25 @@ class StoreAdmin(admin.ModelAdmin):
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     # Columnas visibles en la lista
-    list_display = ('name', 'product_type', 'tier_level', 'base_price', 'is_active', 'is_physical', 'stock_quantity', 'has_template', 'created_by', 'store')
+    list_display = (
+        'name', 'sku', 'product_type', 'tier_level', 'base_price', 'cost_price',
+        'tax_rate', 'is_active', 'is_physical', 'stock_quantity', 'min_stock',
+        'has_template', 'template_slug', 'display_pcard', 'created_by', 'store'
+    )
     # Filtros laterales
-    list_filter = ('product_type', 'tier_level', 'is_active', 'is_physical', 'has_template', 'store')
+    list_filter = ('product_type', 'tier_level', 'is_active', 'is_physical', 'has_template', 'display_pcard', 'store')
     # Buscador
-    search_fields = ('name', 'description')
+    search_fields = ('name', 'description', 'sku', 'template_slug')
     # Organizar el formulario de edición
     fieldsets = (
         ('Información General', {
-            'fields': ('name', 'description', 'product_type', 'tier_level', 'base_price', 'is_active')
+            'fields': ('name', 'description', 'sku', 'product_type', 'tier_level', 'base_price', 'cost_price', 'tax_rate', 'is_active')
         }),
         ('Control de Stock e Inventario', {
-            'fields': ('is_physical', 'stock_quantity')
+            'fields': ('is_physical', 'stock_quantity', 'min_stock')
         }),
         ('Configuración Digital', {
-            'fields': ('has_template', 'features')
+            'fields': ('has_template', 'template_slug', 'display_pcard', 'features')
         }),
         ('Información de Origen', {
             'fields': ('created_by', 'store')

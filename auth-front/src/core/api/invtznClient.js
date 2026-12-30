@@ -15,14 +15,29 @@ const invtznClient = axios.create({
 // Interceptor de Petición: Inyectamos el token dinámicamente
 invtznClient.interceptors.request.use(async (config) => {
   try {
-    // Si la URL es pública (ej. ver invitación por slug, o catálogo de productos), NO enviamos el token
-    // Esto evita errores de "Token Expirado" en vistas que no lo requieren
-    const isPublic = config.url.includes('slug') || config.url.includes('products') || config.url.includes('public');
+    // Solo omitimos el token en peticiones GET a endpoints públicos (slug, public, o products sin include_inactive)
+    // Esto evita errores 401 por "Token Expirado" en vistas públicas sin bloquear operaciones autenticadas en products/
+    const method = (config.method || 'get').toLowerCase();
+    const url = config.url || '';
+    const rawIncludeInactive = config.params?.include_inactive;
+    const hasInactiveParam =
+      rawIncludeInactive !== undefined &&
+      rawIncludeInactive !== null &&
+      rawIncludeInactive !== false &&
+      rawIncludeInactive !== 0 &&
+      rawIncludeInactive !== '0' &&
+      rawIncludeInactive !== 'false';
+    const includesInactive = url.includes('include_inactive') || hasInactiveParam;
+    const isPublicProductsGet = url.includes('products') && !includesInactive;
+    const isPublic =
+      method === 'get' &&
+      (url.includes('slug') || url.includes('public') || isPublicProductsGet);
     
     if (!isPublic) {
       const { useAuthStore } = await import('@/modules/auth/store/auth');
       const authStore = useAuthStore();
       if (authStore.token) {
+        config.headers = config.headers || {};
         config.headers.Authorization = `Bearer ${authStore.token}`;
       }
     }

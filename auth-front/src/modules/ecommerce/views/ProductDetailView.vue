@@ -60,7 +60,7 @@
             <!-- Badges -->
             <div v-if="product.tier_level" class="absolute top-6 left-6 flex gap-2">
               <span class="bg-primary text-white px-4 py-1.5 rounded-full text-xs font-black tracking-widest uppercase shadow-lg shadow-primary/20">
-                {{ product.tier_level }}
+                {{ translateTier(product.tier_level) }}
               </span>
             </div>
           </div>
@@ -101,12 +101,21 @@
                 <span class="text-5xl font-black">${{ totalPrice }}</span>
               </div>
               
-              <div class="pt-6 space-y-4">
+              <div class="pt-6 space-y-3">
                 <button class="btn btn-primary btn-lg w-full rounded-2xl h-16 text-lg font-black shadow-lg shadow-primary/20" @click="buyNow">
                   Continuar al Pago
                 </button>
-                <button v-if="product.has_template" class="btn btn-ghost w-full text-slate-400 hover:text-white" @click="isModalOpen = true">
-                  🛠️ Probar Demo Gratis
+                <a
+                  v-if="product.has_template && product.template_slug"
+                  :href="`/i/${product.template_slug}`"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-outline border-slate-700 text-white hover:bg-slate-800 hover:border-slate-600 w-full rounded-2xl h-12 font-bold"
+                >
+                  👁️ Ver Demo en Vivo
+                </a>
+                <button v-if="product.has_template" type="button" class="btn btn-ghost w-full text-slate-300 hover:text-white rounded-2xl" @click="isModalOpen = true">
+                  ✨ Probar Demo Gratis
                 </button>
               </div>
             </div>
@@ -134,7 +143,6 @@ import { ref, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import { catalogService } from '@/modules/ecommerce/services/catalogService';
-import { deploymentService } from '@/modules/ecommerce/services/deploymentService';
 import AddonSelector from '../components/AddonSelector.vue';
 import QuickDraftModal from '../components/QuickDraftModal.vue';
 import CoverBlock from '@/modules/engine/components/CoverBlock.vue';
@@ -174,55 +182,77 @@ const product = ref(null);
 const availableAddons = ref([]);
 const selectedAddonIds = ref([]);
 const isModalOpen = ref(false);
-const loadingSandbox = ref(false);
+
+const translateTier = (tier) => {
+  const map = {
+    BASIC: 'Básico',
+    STANDARD: 'Standard',
+    PREMIUM: 'Premium'
+  };
+  return map[String(tier || '').toUpperCase()] || tier;
+};
 
 const totalPrice = computed(() => {
   if (!product.value) return 0;
-  const base = parseFloat(product.value.base_price);
+  const base = parseFloat(product.value.base_price) || 0;
   const addonsTotal = selectedAddonIds.value.reduce((acc, id) => {
     const addon = availableAddons.value.find(a => a.id === id);
-    return acc + (addon ? parseFloat(addon.base_price) : 0);
+    return acc + (addon ? parseFloat(addon.base_price) || 0 : 0);
   }, 0);
   return base + addonsTotal;
 });
 
 const dynamicFeatures = computed(() => {
   if (!product.value) return [];
-  
-  // Extraer características reales de los bloques del diseño seleccionado
-  const blocks = product.value.template_config?.blocks;
-  if (Array.isArray(blocks) && blocks.length > 0) {
-    const blockMap = {
-      'CoverBlock': { name: 'Portada Impactante', icon: '🎨', desc: 'Diseño visual de inicio' },
-      'CountdownBlock': { name: 'Cuenta Regresiva', icon: '🕰️', desc: 'Para el gran día' },
-      'LocationBlock': { name: 'Ubicación y Mapas', icon: '📍', desc: 'Rutas e indicaciones' },
-      'RSVPBlock': { name: 'Confirmación', icon: '✉️', desc: 'Control de asistencia' },
-      'DressCodeBlock': { name: 'Código Vestimenta', icon: '👔', desc: 'Sugerencias de estilo' },
-      'GalleryBlock': { name: 'Galería de Fotos', icon: '📸', desc: 'Tus mejores momentos' },
-      'AudioBlock': { name: 'Música de Fondo', icon: '🎵', desc: 'Banda sonora' },
-      'ScheduleBlock': { name: 'Cronograma', icon: '📅', desc: 'Itinerario del evento' },
-      'GiftRegistryBlock': { name: 'Mesa de Regalos', icon: '🎁', desc: 'Sugerencias y detalles' },
-      'EnvelopeBlock': { name: 'Sobre Interactivo', icon: '✉️', desc: 'Apertura en 3D' }
-    };
 
-    const features = [];
-    const seen = new Set();
-    blocks.forEach(block => {
+  const templateConfig = product.value.template_config || {};
+  const blocks = templateConfig.blocks;
+  const blockMap = {
+    CoverBlock: { name: 'Portada Impactante', icon: '🎨', desc: 'Diseño visual de inicio' },
+    CountdownTimer: { name: 'Cuenta Regresiva', icon: '🕰️', desc: 'Para el gran día' },
+    LocationBlock: { name: 'Ubicación y Mapas', icon: '📍', desc: 'Rutas e indicaciones' },
+    RsvpFormBlock: { name: 'Confirmación RSVP', icon: '✉️', desc: 'Control de asistencia' },
+    DressCodeBlock: { name: 'Código de Vestimenta', icon: '👔', desc: 'Sugerencias de estilo' },
+    PhotoCarouselBlock: { name: 'Galería de Fotos', icon: '📸', desc: 'Tus mejores momentos' },
+    TimelineBlock: { name: 'Itinerario', icon: '📅', desc: 'Cronograma del evento' },
+    GiftTableBlock: { name: 'Mesa de Regalos', icon: '🎁', desc: 'Sugerencias y detalles' },
+    ProtocolWordsBlock: { name: 'Mensaje Especial', icon: '💌', desc: 'Palabras de bienvenida' },
+    InvitationTextBlock: { name: 'Texto de Invitación', icon: '📝', desc: 'Detalles del evento' }
+  };
+
+  const features = [];
+  const seen = new Set();
+
+  if (Array.isArray(blocks) && blocks.length > 0) {
+    blocks.forEach((block) => {
+      if (block.visible === false) return;
       const type = block.type;
       if (blockMap[type] && !seen.has(type)) {
         features.push(blockMap[type]);
         seen.add(type);
       }
     });
-    
-    // Si es premium, podemos agregar la característica de compartición si hay espacio
+  }
+
+  if (templateConfig.has_music === true || templateConfig.music?.has_music === true) {
+    if (!seen.has('__music__')) {
+      features.push({ name: 'Música de Fondo', icon: '🎵', desc: 'Banda sonora personalizada' });
+      seen.add('__music__');
+    }
+  }
+
+  if (templateConfig.envelope_type || templateConfig.envelope) {
+    if (!seen.has('__envelope__')) {
+      features.push({ name: 'Sobre Interactivo 3D', icon: '💌', desc: 'Apertura animada' });
+      seen.add('__envelope__');
+    }
+  }
+
+  if (features.length > 0) {
     if (product.value.tier_level === 'PREMIUM' && features.length < 6) {
-       features.push({ name: 'Compartido Premium', icon: '🔗', desc: 'Vista optimizada en redes' });
+      features.push({ name: 'Compartido Premium', icon: '🔗', desc: 'Vista optimizada en redes' });
     }
-    
-    if (features.length > 0) {
-      return features.slice(0, 6); // Max 6 para encajar bien en el grid (2x3)
-    }
+    return features.slice(0, 9);
   }
 
   // Fallback si no hay config de bloques
@@ -233,7 +263,7 @@ const dynamicFeatures = computed(() => {
       { name: 'Música de Fondo', icon: '🎵', desc: 'Sube y recorta tu canción' },
       { name: 'Contador', icon: '🕰️', desc: 'Cuenta regresiva' },
       { name: 'Cronograma', icon: '📅', desc: 'Línea de tiempo' },
-      { name: 'Sobres 3D', icon: '✉️', desc: 'Apertura interactiva' },
+      { name: 'Sobre Interactivo 3D', icon: '💌', desc: 'Apertura interactiva' },
       { name: 'Compartido Premium', icon: '🔗', desc: 'Vista en redes optimizada' }
     ];
   } else if (tier === 'STANDARD') {
@@ -255,12 +285,26 @@ onMounted(async () => {
   window.scrollTo(0, 0);
   try {
     const productId = route.params.id;
-    const response = await catalogService.fetchProducts();
-    const allProducts = response.data;
-    
-    product.value = allProducts.find(p => p.id === parseInt(productId));
-    availableAddons.value = allProducts.filter(p => p.product_type === 'SERVICE' && p.is_active);
-    
+    const [detailResult, listResult] = await Promise.allSettled([
+      catalogService.fetchProductById(productId),
+      catalogService.fetchProducts()
+    ]);
+
+    const allProducts =
+      listResult.status === 'fulfilled' && Array.isArray(listResult.value?.data)
+        ? listResult.value.data
+        : [];
+
+    if (detailResult.status === 'fulfilled' && detailResult.value?.data) {
+      product.value = detailResult.value.data;
+    } else if (allProducts.length > 0) {
+      product.value = allProducts.find(p => String(p.id) === String(productId)) || null;
+    }
+
+    availableAddons.value = allProducts.filter(
+      p => p.product_type === 'SERVICE' && p.is_active && String(p.id) !== String(product.value?.id)
+    );
+
     if (!product.value) {
       toast.error('Producto no encontrado');
       router.push('/catalog');
@@ -272,10 +316,13 @@ onMounted(async () => {
 
 const handleSandboxSuccess = (deployment) => {
   isModalOpen.value = false;
-  // Guardamos en localStorage para persistencia anónima
-  localStorage.setItem('pending_sandbox_id', deployment.id);
-  
-  // Abrimos en nueva pestaña o redirigimos
+  // Guardamos en localStorage para persistencia anónima y vinculación del diseño correcto
+  localStorage.setItem('pending_sandbox_id', String(deployment.id));
+  if (product.value?.id) {
+    localStorage.setItem('pending_sandbox_product_id', String(product.value.id));
+  }
+
+  // Abrimos en nueva pestaña
   window.open(`/i/${deployment.slug}`, '_blank');
 };
 
