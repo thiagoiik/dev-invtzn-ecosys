@@ -41,8 +41,11 @@ RUN pip install --no-cache /wheels/*
 # Copiar el código fuente del proyecto
 COPY . .
 
-# Seguridad: Crear un usuario sin privilegios de root para ejecutar la aplicación
-RUN adduser --disabled-password --no-create-home --gecos "" django-user && \
+# Recolectar archivos estáticos (manifiesto y compresión WhiteNoise) durante el build
+# para que Gunicorn arranque con /app/staticfiles/staticfiles.json ya disponible en disco
+RUN mkdir -p /app/staticfiles && \
+    DJANGO_SETTINGS_MODULE=core.settings.dev python manage.py collectstatic --noinput --clear && \
+    adduser --disabled-password --no-create-home --gecos "" django-user && \
     chown -R django-user:django-user /app
 
 USER django-user
