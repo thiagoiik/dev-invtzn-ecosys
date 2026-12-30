@@ -7,11 +7,96 @@ from .models import Product, Store
 from .serializers import ProductSerializer, StoreSerializer
 from integrations.stripe_provider import StripeProvider
 
+def _is_admin_user(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    user_id = getattr(user, 'id', None)
+    if user_id is None:
+        return False
+    from profiles.models import UserProfile
+    try:
+        profile = UserProfile.objects.get(remote_auth_id=user_id)
+        return profile.custom_role == UserProfile.Role.ADMIN
+    except UserProfile.DoesNotExist:
+        return False
+
+
+class IsAdminOrSuperuser(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return _is_admin_user(getattr(request, 'user', None))
+
+
 class ProductViewSet(viewsets.ModelViewSet):
-    queryset = Product.objects.filter(is_active=True)
+    queryset = Product.objects.filter(is_active=True).order_by('-id')
     serializer_class = ProductSerializer
-    # La tienda es pública (para ver), pero solo el Admin crea productos
+    # La tienda es pública (para ver), pero solo el Admin crea/edita/elimina productos
     permission_classes = [permissions.AllowAny]
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve', 'open_graph']:
+            return [permissions.AllowAny()]
+        return [permissions.IsAuthenticated(), IsAdminOrSuperuser()]
+
+    def get_queryset(self):
+        user = getattr(self.request, 'user', None)
+        is_admin = _is_admin_user(user)
+        include_inactive = str(
+            self.request.query_params.get('include_inactive', '')
+        ).strip().lower() in ('1', 'true', 'yes')
+
+        if is_admin and (
+            self.action in ('retrieve', 'update', 'partial_update', 'destroy')
+            or include_inactive
+        ):
+            return Product.objects.all().order_by('-id')
+        return Product.objects.filter(is_active=True).order_by('-id')
+
+    def _build_template_context(self, products):
+        slugs = {
+            p.template_slug
+            for p in products
+            if getattr(p, 'template_slug', None)
+        }
+        if not slugs:
+            return {
+                'templates_by_slug': {},
+                'deployments_by_slug': {},
+            }
+        from .models import DesignTemplate
+        from deployments.models import Deployment
+
+        templates_by_slug = {
+            tpl.slug: tpl
+            for tpl in DesignTemplate.objects.filter(slug__in=slugs, is_active=True)
+        }
+        deployments_by_slug = {
+            dep.slug: dep
+            for dep in Deployment.objects.filter(slug__in=slugs)
+        }
+        return {
+            'templates_by_slug': templates_by_slug,
+            'deployments_by_slug': deployments_by_slug,
+        }
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        items = list(page) if page is not None else list(queryset)
+        context = self.get_serializer_context()
+        context.update(self._build_template_context(items))
+        serializer = self.get_serializer(items, many=True, context=context)
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        context = self.get_serializer_context()
+        context.update(self._build_template_context([instance]))
+        serializer = self.get_serializer(instance, context=context)
+        return Response(serializer.data)
 
     @action(detail=False, methods=['get'], permission_classes=[permissions.AllowAny], url_path='og/(?P<product_id>[0-9]+)')
     def open_graph(self, request, product_id=None):

@@ -81,19 +81,73 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             
         serializer.save(user=user_id)
 
+    def perform_destroy(self, instance):
+        from django.db import OperationalError, ProgrammingError, connection, transaction
+        from rest_framework.exceptions import ValidationError
+        from inventory.models import Product
+        from telemetry.models import DeploymentMetric
+        from sales.models import Order
+        from .models import Guest
+
+        is_master_template = instance.status == Deployment.StatusChoices.ACTIVE
+        is_linked_to_catalog = bool(instance.slug) and Product.objects.filter(
+            template_slug=instance.slug
+        ).exists()
+        if is_master_template or is_linked_to_catalog:
+            raise ValidationError({
+                'detail': 'No se puede eliminar una plantilla maestra vinculada al catálogo. Desvincula o archiva el producto primero.'
+            })
+
+        DeploymentMetric.objects.filter(deployment_id=instance.pk).delete()
+        try:
+            with transaction.atomic():
+                super().perform_destroy(instance)
+        except (OperationalError, ProgrammingError) as exc:
+            if 'telemetry_deploymentmetric' not in str(exc):
+                raise
+            with transaction.atomic():
+                Guest.objects.filter(deployment_id=instance.pk).delete()
+                instance.linked_events.clear()
+                Order.objects.filter(deployment_id=instance.pk).update(deployment=None)
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"DELETE FROM {Deployment._meta.db_table} WHERE id = %s",
+                        [instance.pk],
+                    )
+
     def perform_update(self, serializer):
-        existing_data = serializer.instance.custom_data if isinstance(serializer.instance.custom_data, dict) else {}
+        from django.db import transaction
+        from inventory.models import Product
+
+        instance = serializer.instance
+        old_slug = instance.slug
+        was_active = instance.status == Deployment.StatusChoices.ACTIVE
+        existing_data = instance.custom_data if isinstance(instance.custom_data, dict) else {}
         incoming_data = serializer.validated_data.get('custom_data')
 
-        # Preservar metadatos internos de caché OG (_og_cached_*) que el frontend no reenvía
-        if isinstance(incoming_data, dict):
-            merged_data = dict(incoming_data)
-            for internal_key in ('_og_cached_image', '_og_cached_hash'):
-                if internal_key not in merged_data and internal_key in existing_data:
-                    merged_data[internal_key] = existing_data[internal_key]
-            deployment = serializer.save(custom_data=merged_data)
-        else:
-            deployment = serializer.save()
+        with transaction.atomic():
+            has_linked_products = bool(old_slug) and Product.objects.filter(
+                template_slug=old_slug
+            ).exists()
+
+            # Preservar metadatos internos de caché OG (_og_cached_*) que el frontend no reenvía
+            if isinstance(incoming_data, dict):
+                merged_data = dict(incoming_data)
+                for internal_key in ('_og_cached_image', '_og_cached_hash'):
+                    if internal_key not in merged_data and internal_key in existing_data:
+                        merged_data[internal_key] = existing_data[internal_key]
+                deployment = serializer.save(custom_data=merged_data)
+            else:
+                deployment = serializer.save()
+
+            new_slug = deployment.slug
+            if (
+                old_slug
+                and new_slug
+                and old_slug != new_slug
+                and (was_active or deployment.status == Deployment.StatusChoices.ACTIVE or has_linked_products)
+            ):
+                Product.objects.filter(template_slug=old_slug).update(template_slug=new_slug)
 
         from .og_renderer import compute_og_source_signature
         from .tasks import schedule_og_card_generation
@@ -459,78 +513,234 @@ class DeploymentViewSet(viewsets.ModelViewSet):
             'serial_key': serial_key.key_value
         })
 
-    @action(detail=True, methods=['post'], url_path='publish-product')
-    def publish_product(self, request, pk=None):
-        deployment = self.get_object()
-        
-        # Validar que el usuario sea administrador
-        from profiles.models import UserProfile
-        user_profile = get_object_or_404(UserProfile, remote_auth_id=request.user.id)
-        if user_profile.custom_role != UserProfile.Role.ADMIN:
-            return Response({'error': 'No tienes permisos de administrador para realizar esta acción.'}, status=403)
-        name = request.data.get('name')
-        slug = request.data.get('slug')
-        store_id = request.data.get('store_id')
-        
-        if not name or not slug:
-            return Response({'error': 'El nombre y slug son requeridos.'}, status=400)
-            
-        # 1. Validar que el nuevo slug sea único en Deployment
-        if Deployment.objects.filter(slug=slug).exclude(id=deployment.id).exists():
-            return Response({'error': 'El slug ingresado ya está en uso por otra invitación/plantilla.'}, status=400)
-            
-        # 2. Actualizar el slug y el nombre de esta maqueta
-        deployment.slug = slug
-        deployment.status = Deployment.StatusChoices.ACTIVE
-        deployment.save()
+    @staticmethod
+    def _detect_tier_from_custom_data(custom_data):
+        from inventory.models import Product
 
-        from .tasks import schedule_og_card_generation
-        schedule_og_card_generation(deployment)
-        
-        # 3. Analizar automáticamente el tier_level en base a custom_data
-        custom_data = deployment.custom_data or {}
-        has_premium_features = False
-        
-        premium_features = ['countdown', 'itinerary', 'music', 'seo', 'timeline', 'gallery', 'gift_registry']
-        
+        if not isinstance(custom_data, dict):
+            return Product.TierLevel.BASIC
+
+        has_premium = False
+        has_standard = False
+
+        def _parse_float(raw, default=None):
+            if raw in (None, ''):
+                return default
+            try:
+                val = float(raw)
+                return val if val == val else default
+            except (TypeError, ValueError):
+                return default
+
+        # 1. Evaluar bloques dinámicos ÚNICAMENTE con visible=True
         blocks = custom_data.get('blocks', [])
         if isinstance(blocks, list):
             for block in blocks:
-                block_type = str(block.get('type', '')).lower()
-                for pf in premium_features:
-                    if pf in block_type:
-                        has_premium_features = True
-                        break
-        
-        for k in custom_data.keys():
-            if str(k).lower() in premium_features:
-                has_premium_features = True
+                if not isinstance(block, dict):
+                    continue
+                if not block.get('visible', True):
+                    continue
+                b_type = str(block.get('type') or '').strip()
+                b_type_lower = b_type.lower()
+                if (
+                    b_type in ('TimelineBlock', 'GiftTableBlock', 'PhotoCarouselBlock')
+                    or any(
+                        k in b_type_lower
+                        for k in (
+                            'timeline', 'itinerary', 'gifttable', 'gift_table',
+                            'gift_registry', 'photocarousel', 'photo_carousel', 'gallery'
+                        )
+                    )
+                ):
+                    has_premium = True
+                elif (
+                    b_type == 'CountdownTimer'
+                    or any(k in b_type_lower for k in ('countdown', 'timer'))
+                ):
+                    has_standard = True
+
+        # 2. Flags de bloques y características (Premium vs Standard según Deployment.allowed_features)
+        if any(bool(custom_data.get(flag)) for flag in ('has_timeline', 'has_gift_table', 'has_photo_carousel')):
+            has_premium = True
+
+        if bool(custom_data.get('has_timer')):
+            has_standard = True
+
+        # 3. Música de fondo (Standard) y recorte de audio (Premium)
+        music = custom_data.get('music') if isinstance(custom_data.get('music'), dict) else {}
+        has_music = bool(custom_data.get('has_music', False) or music.get('has_music', False))
+        if has_music:
+            has_standard = True
+
+        music_explicitly_off = (
+            (custom_data.get('has_music') is False and music.get('has_music') is not True)
+            or (music.get('has_music') is False and custom_data.get('has_music') is not True)
+        )
+        raw_start = music.get('audioStartOffset')
+        if raw_start in (None, ''):
+            raw_start = custom_data.get('audioStartOffset')
+        raw_end = music.get('audioEndOffset')
+        if raw_end in (None, ''):
+            raw_end = custom_data.get('audioEndOffset')
+
+        start_offset = _parse_float(raw_start)
+        end_offset = _parse_float(raw_end)
+        if not music_explicitly_off and (
+            (start_offset is not None and start_offset > 0)
+            or (end_offset is not None and end_offset > 0)
+        ):
+            has_premium = True
+
+        # 4. Encuadre Open Graph personalizado (Standard)
+        og_framing = custom_data.get('og_framing')
+        if isinstance(og_framing, dict):
+            raw_mode = og_framing.get('mode', 'auto')
+            fx = _parse_float(og_framing.get('x'), 50.0)
+            fy = _parse_float(og_framing.get('y'), 50.0)
+            fzoom = _parse_float(og_framing.get('zoom'), 100.0)
+            if (raw_mode not in (None, '', 'auto')) or (fx != 50.0) or (fy != 50.0) or (fzoom != 100.0):
+                has_standard = True
+
+        # 5. Metadatos Open Graph personalizados no vacíos (Premium)
+        for og_key in ('og_title', 'og_description', 'og_image'):
+            og_val = custom_data.get(og_key)
+            if isinstance(og_val, str) and og_val.strip():
+                has_premium = True
                 break
-                
+
+        if has_premium:
+            return Product.TierLevel.PREMIUM
+        if has_standard:
+            return Product.TierLevel.STANDARD
+        return Product.TierLevel.BASIC
+
+    @action(detail=True, methods=['post'], url_path='publish-product')
+    def publish_product(self, request, pk=None):
+        from decimal import Decimal, InvalidOperation
+        from django.db import transaction
+        from profiles.models import UserProfile
         from inventory.models import Product, Store
-        tier_level = Product.TierLevel.PREMIUM if has_premium_features else Product.TierLevel.BASIC
-        
-        # 4. Crear el Producto
+
+        deployment = self.get_object()
+
+        # Validar que el usuario sea administrador (o superuser)
+        user_profile = UserProfile.objects.filter(remote_auth_id=request.user.id).first()
+        is_admin = getattr(request.user, 'is_superuser', False) or (
+            user_profile is not None and user_profile.custom_role == UserProfile.Role.ADMIN
+        )
+        if not is_admin:
+            return Response({'error': 'No tienes permisos de administrador para realizar esta acción.'}, status=403)
+
+        name = (request.data.get('name') or '').strip()
+        slug = (request.data.get('slug') or '').strip()
+        store_id = request.data.get('store_id')
+        description = str(request.data.get('description') or '')
+
+        if not name or not slug:
+            return Response({'error': 'El nombre y slug son requeridos.'}, status=400)
+
+        # Parsear y validar base_price (default 0.00)
+        raw_base_price = request.data.get('base_price')
+        if raw_base_price in (None, ''):
+            base_price = Decimal('0.00')
+        else:
+            try:
+                base_price = Decimal(str(raw_base_price))
+                if base_price < 0:
+                    return Response({'error': 'El precio base no puede ser negativo.'}, status=400)
+            except (InvalidOperation, TypeError, ValueError):
+                return Response({'error': 'El precio base debe ser un número válido.'}, status=400)
+
+        # Parsear y validar creation_mode (CATALOG / CANVAS, default CATALOG)
+        raw_creation_mode = request.data.get('creation_mode')
+        if raw_creation_mode in (None, ''):
+            creation_mode = Deployment.CreationMode.CATALOG
+        else:
+            creation_mode = str(raw_creation_mode).strip().upper()
+            if creation_mode not in Deployment.CreationMode.values:
+                return Response({'error': 'El modo de creación debe ser CATALOG o CANVAS.'}, status=400)
+
+        # Parsear is_active (default True)
+        raw_is_active = request.data.get('is_active')
+        if raw_is_active is None or raw_is_active == '':
+            is_active = True
+        elif isinstance(raw_is_active, bool):
+            is_active = raw_is_active
+        elif isinstance(raw_is_active, str):
+            is_active = raw_is_active.strip().lower() in ('1', 'true', 'yes', 'si')
+        else:
+            is_active = bool(raw_is_active)
+
+        # Parsear tier_level explícito o auto-detectar
+        raw_tier_level = request.data.get('tier_level')
+        if raw_tier_level is not None and str(raw_tier_level).strip() != '':
+            tier_level = str(raw_tier_level).strip().upper()
+            if tier_level not in Product.TierLevel.values:
+                return Response({'error': 'El tier_level debe ser BASIC, STANDARD o PREMIUM.'}, status=400)
+        else:
+            tier_level = self._detect_tier_from_custom_data(deployment.custom_data)
+
+        # 1. Validar que el nuevo slug sea único en Deployment
+        if Deployment.objects.filter(slug=slug).exclude(id=deployment.id).exists():
+            return Response({'error': 'El slug ingresado ya está en uso por otra invitación/plantilla.'}, status=400)
+
+        # 2. Impedir duplicado si ya existe otro producto distinto con template_slug=slug
+        existing_product = Product.objects.filter(template_slug=slug).first()
+        if existing_product and existing_product.id != deployment.product_id:
+            return Response(
+                {'error': 'Ya existe otro producto en el catálogo vinculado a este template_slug.'},
+                status=400
+            )
+
         store = None
         if store_id:
             store = get_object_or_404(Store, id=store_id)
-            
-        product = Product.objects.create(
-            name=name,
-            product_type=Product.ProductType.DIGITAL,
-            tier_level=tier_level,
-            base_price=0.00,
-            is_active=True,
-            has_template=True,
-            template_slug=slug,
-            created_by=user_profile,
-            store=store
-        )
-        
+
+        with transaction.atomic():
+            if existing_product and existing_product.id == deployment.product_id:
+                existing_product.name = name
+                existing_product.description = description
+                existing_product.product_type = Product.ProductType.DIGITAL
+                existing_product.tier_level = tier_level
+                existing_product.base_price = base_price
+                existing_product.is_active = is_active
+                existing_product.has_template = True
+                existing_product.template_slug = slug
+                if store_id is not None:
+                    existing_product.store = store
+                existing_product.save()
+                product = existing_product
+            else:
+                product = Product.objects.create(
+                    name=name,
+                    description=description,
+                    product_type=Product.ProductType.DIGITAL,
+                    tier_level=tier_level,
+                    base_price=base_price,
+                    is_active=is_active,
+                    has_template=True,
+                    template_slug=slug,
+                    created_by=user_profile,
+                    store=store,
+                )
+
+            # CRÍTICO: vincular el deployment maestro al producto creado/actualizado y fijar estado/modo
+            deployment.product = product
+            deployment.slug = slug
+            deployment.status = Deployment.StatusChoices.ACTIVE
+            deployment.creation_mode = creation_mode
+            deployment.save()
+
+        from .tasks import schedule_og_card_generation
+        schedule_og_card_generation(deployment)
+
         return Response({
             'success': 'Producto de catálogo creado y vinculado a la plantilla exitosamente.',
             'product_id': product.id,
-            'tier_assigned': product.tier_level
+            'tier_assigned': product.tier_level,
+            'slug': deployment.slug,
+            'status': deployment.status,
+            'creation_mode': deployment.creation_mode,
         })
 
     @action(detail=True, methods=['post'], url_path='request-review')

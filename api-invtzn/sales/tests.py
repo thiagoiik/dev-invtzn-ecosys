@@ -671,3 +671,208 @@ class TestStage3Features:
                 assert xml_attach[0].endswith(".xml")
                 assert xml_attach[1] == b"XML-CONTENT-TEST"
                 assert xml_attach[2] == "application/xml"
+
+
+@pytest.mark.django_db(databases=['default', 'telemetry_db'])
+class TestSalesDeploymentIntegrity:
+    def setup_method(self):
+        from inventory.models import Store, ProductSerialKey
+        from deployments.models import Deployment
+
+        self.client = APIClient()
+        self.store = Store.objects.create(name='Sucursal Integridad')
+
+        self.admin_user = User.objects.create_user(username='admin_integrity', password='password123')
+        self.admin_profile = UserProfile.objects.create(
+            remote_auth_id=self.admin_user.id,
+            custom_role=UserProfile.Role.ADMIN,
+            assigned_store=self.store,
+        )
+
+        self.buyer_user = User.objects.create_user(username='buyer_integrity', password='password123')
+        self.buyer_profile = UserProfile.objects.create(
+            remote_auth_id=self.buyer_user.id,
+            custom_role=UserProfile.Role.CLIENT,
+        )
+
+        self.template_product = Product.objects.create(
+            name='Plantilla Boda Oro',
+            base_price=799.00,
+            product_type=Product.ProductType.DIGITAL,
+            tier_level=Product.TierLevel.STANDARD,
+            has_template=True,
+            template_slug='boda-oro-maestra',
+            is_physical=False,
+        )
+        self.master_template = Deployment.objects.create(
+            user=self.admin_user.id,
+            product=self.template_product,
+            status=Deployment.StatusChoices.ACTIVE,
+            is_paid=False,
+            slug='boda-oro-maestra',
+            creation_mode=Deployment.CreationMode.CATALOG,
+            custom_data={'cover': {'title': 'Boda Oro Master'}},
+        )
+
+        ProductSerialKey.objects.create(product=self.template_product, key_value='KEY-INT-001', is_assigned=False)
+        ProductSerialKey.objects.create(product=self.template_product, key_value='KEY-INT-002', is_assigned=False)
+
+    def test_complete_pos_order_sets_deployment_to_live_not_active(self):
+        from deployments.models import Deployment
+
+        draft_dep = Deployment.objects.create(
+            user=self.buyer_user.id,
+            product=self.template_product,
+            status=Deployment.StatusChoices.DRAFT,
+            is_paid=False,
+            slug='client-draft-pos',
+        )
+
+        self.client.force_authenticate(user=self.admin_user)
+        res_create = self.client.post('/api/v1/orders/', {
+            'user': self.buyer_user.id,
+            'deployment': draft_dep.id,
+            'total_amount': 799.00,
+            'subtotal_amount': 799.00,
+            'items': [
+                {'product': self.template_product.id, 'quantity': 1, 'price_at_sale': 799.00}
+            ],
+        }, format='json')
+        assert res_create.status_code == 201
+        order_id = res_create.data['id']
+
+        res_pos = self.client.post(f'/api/v1/orders/{order_id}/complete-pos/', {'payment_method': 'CARD'})
+        assert res_pos.status_code == 200
+
+        draft_dep.refresh_from_db()
+        assert draft_dep.status == Deployment.StatusChoices.LIVE
+        assert draft_dep.is_paid is True
+
+    def test_order_perform_create_does_not_hijack_active_master_template(self):
+        from deployments.models import Deployment
+
+        self.client.force_authenticate(user=self.buyer_user)
+        res_create = self.client.post('/api/v1/orders/', {
+            'product': self.template_product.id,
+            'deployment': self.master_template.id,
+            'total_amount': 799.00,
+            'subtotal_amount': 799.00,
+        }, format='json')
+        assert res_create.status_code == 201
+
+        # La plantilla maestra debe permanecer intacta (dueño admin, status ACTIVE, sin pagar)
+        self.master_template.refresh_from_db()
+        assert self.master_template.user == self.admin_user.id
+        assert self.master_template.status == Deployment.StatusChoices.ACTIVE
+        assert self.master_template.is_paid is False
+
+        # La orden debe apuntar a un borrador clonado propio del comprador, no a la plantilla maestra
+        order = Order.objects.get(id=res_create.data['id'])
+        assert order.deployment is not None
+        assert order.deployment.id != self.master_template.id
+        assert order.deployment.user == self.buyer_user.id
+        assert order.deployment.status == Deployment.StatusChoices.DRAFT
+        assert order.deployment.custom_data == self.master_template.custom_data
+
+    def test_signal_clones_when_order_has_active_template_attached(self):
+        from unittest.mock import patch
+        from deployments.models import Deployment
+        from sales.models import OrderItem
+
+        order = Order.objects.create(
+            user=self.buyer_user.id,
+            deployment=self.master_template,
+            subtotal_amount=799.00,
+            total_amount=799.00,
+            status=Order.StatusChoices.PENDING,
+        )
+        OrderItem.objects.create(
+            order=order,
+            product=self.template_product,
+            quantity=1,
+            price_at_sale=799.00,
+        )
+
+        with patch('deployments.tasks.schedule_og_card_generation'):
+            order.status = Order.StatusChoices.COMPLETED
+            order.save()
+
+        self.master_template.refresh_from_db()
+        assert self.master_template.status == Deployment.StatusChoices.ACTIVE
+        assert self.master_template.user == self.admin_user.id
+        assert self.master_template.is_paid is False
+
+        order.refresh_from_db()
+        assert order.deployment is not None
+        assert order.deployment.id != self.master_template.id
+        assert order.deployment.user == self.buyer_user.id
+        assert order.deployment.status == Deployment.StatusChoices.LIVE
+        assert order.deployment.is_paid is True
+        assert order.deployment.custom_data['cover'] == self.master_template.custom_data['cover']
+
+    def test_direct_purchase_without_deployment_auto_clones_live_deployment(self):
+        from unittest.mock import patch
+        from deployments.models import Deployment
+        from sales.models import OrderItem
+
+        order = Order.objects.create(
+            user=self.buyer_user.id,
+            deployment=None,
+            subtotal_amount=799.00,
+            total_amount=799.00,
+            status=Order.StatusChoices.PENDING,
+        )
+        OrderItem.objects.create(
+            order=order,
+            product=self.template_product,
+            quantity=1,
+            price_at_sale=799.00,
+        )
+
+        with patch('deployments.tasks.schedule_og_card_generation'):
+            order.status = Order.StatusChoices.COMPLETED
+            order.save()
+
+        order.refresh_from_db()
+        assert order.deployment is not None
+        assert order.deployment.id != self.master_template.id
+        assert order.deployment.user == self.buyer_user.id
+        assert order.deployment.product == self.template_product
+        assert order.deployment.status == Deployment.StatusChoices.LIVE
+        assert order.deployment.is_paid is True
+        assert order.deployment.creation_mode == Deployment.CreationMode.CATALOG
+        assert order.deployment.custom_data['cover'] == self.master_template.custom_data['cover']
+
+        # La plantilla maestra permanece intacta
+        self.master_template.refresh_from_db()
+        assert self.master_template.status == Deployment.StatusChoices.ACTIVE
+        assert self.master_template.is_paid is False
+
+    def test_pos_direct_purchase_without_deployment_auto_clones_live_deployment(self):
+        from unittest.mock import patch
+        from deployments.models import Deployment
+
+        self.client.force_authenticate(user=self.admin_user)
+        res_create = self.client.post('/api/v1/orders/', {
+            'user': self.buyer_user.id,
+            'total_amount': 799.00,
+            'subtotal_amount': 799.00,
+            'items': [
+                {'product': self.template_product.id, 'quantity': 1, 'price_at_sale': 799.00}
+            ],
+        }, format='json')
+        assert res_create.status_code == 201
+        order_id = res_create.data['id']
+
+        with patch('deployments.tasks.schedule_og_card_generation'):
+            res_pos = self.client.post(f'/api/v1/orders/{order_id}/complete-pos/', {'payment_method': 'CARD'})
+        assert res_pos.status_code == 200
+        assert res_pos.data['order']['deployment'] is not None
+
+        order = Order.objects.get(id=order_id)
+        assert order.deployment is not None
+        assert order.deployment.id != self.master_template.id
+        assert order.deployment.user == self.buyer_user.id
+        assert order.deployment.status == Deployment.StatusChoices.LIVE
+        assert order.deployment.is_paid is True
+        assert order.deployment.custom_data['cover'] == self.master_template.custom_data['cover']

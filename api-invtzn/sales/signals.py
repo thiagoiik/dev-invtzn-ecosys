@@ -1,12 +1,13 @@
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.db import transaction
+import copy
 import logging
 from .models import Order
 from deployments.models import Deployment
 from telemetry.models import SystemLog
 from telemetry.services import record_activity
-from inventory.models import StoreStock
+from inventory.models import Product, StoreStock
 
 logger = logging.getLogger(__name__)
 
@@ -14,10 +15,16 @@ logger = logging.getLogger(__name__)
 def activate_deployment_on_payment(sender, instance, created, **kwargs):
     """
     Cuando una orden se marca como COMPLETED:
-    1. Activamos automáticamente el despliegue asociado (si existe), cambiamos su producto al de la orden.
+    1. Activamos automáticamente el despliegue asociado (si existe), clonando si es una
+       plantilla maestra ACTIVE, o clonando un despliegue nuevo si la orden no tiene
+       deployment previo pero incluye un producto DIGITAL con plantilla.
     2. Descontamos stock de los productos físicos.
     3. Registramos eventos en SystemLog.
     """
+    update_fields = kwargs.get('update_fields')
+    if update_fields is not None and set(update_fields).issubset({'deployment', 'is_stock_deducted'}):
+        return
+
     if instance.status == Order.StatusChoices.COMPLETED and not instance.is_stock_deducted:
         # Buscar username si es posible
         username = None
@@ -29,22 +36,63 @@ def activate_deployment_on_payment(sender, instance, created, **kwargs):
             except UserProfile.DoesNotExist:
                 pass
 
-        # 1. Activación de Deployment y cambio de producto
-        if instance.deployment:
-            deployment = instance.deployment
+        # 1. Activación / Clonación de Deployment y cambio de producto
+        deployment = instance.deployment
+        modified = False
+
+        if deployment:
             order_product = instance.product
-            modified = False
-            if order_product and deployment.product != order_product:
-                deployment.product = order_product
+            if deployment.status == Deployment.StatusChoices.ACTIVE:
+                # Jamás mutar una plantilla maestra ACTIVE a LIVE; clonar para el comprador
+                target_product = order_product or deployment.product
+                cloned_deployment = Deployment.objects.create(
+                    user=instance.user,
+                    product=target_product,
+                    status=Deployment.StatusChoices.LIVE,
+                    is_paid=True,
+                    creation_mode=deployment.creation_mode,
+                    custom_data=copy.deepcopy(deployment.custom_data) if isinstance(deployment.custom_data, dict) else {},
+                )
+                instance.deployment = cloned_deployment
+                instance.save(update_fields=['deployment'])
+                deployment = cloned_deployment
                 modified = True
-            if deployment.status != Deployment.StatusChoices.LIVE:
-                deployment.status = Deployment.StatusChoices.LIVE
+            else:
+                if order_product and deployment.product != order_product:
+                    deployment.product = order_product
+                    modified = True
+                if deployment.status != Deployment.StatusChoices.LIVE:
+                    deployment.status = Deployment.StatusChoices.LIVE
+                    modified = True
+                if not deployment.is_paid:
+                    deployment.is_paid = True
+                    modified = True
+                if modified:
+                    deployment.save()
+        else:
+            # Compra directa sin deployment previo: buscar producto DIGITAL con plantilla
+            digital_template_item = (
+                instance.items.select_related('product')
+                .filter(
+                    product__product_type=Product.ProductType.DIGITAL,
+                    product__has_template=True,
+                )
+                .first()
+            )
+            if digital_template_item:
+                cloned_deployment = Deployment.objects.create(
+                    user=instance.user,
+                    product=digital_template_item.product,
+                    status=Deployment.StatusChoices.LIVE,
+                    is_paid=True,
+                )
+                instance.deployment = cloned_deployment
+                instance.save(update_fields=['deployment'])
+                deployment = cloned_deployment
                 modified = True
-            if not deployment.is_paid:
-                deployment.is_paid = True
-                modified = True
+
+        if deployment:
             if modified:
-                deployment.save()
                 print(f"DEBUG: Deployment {deployment.id} activado y actualizado por pago de Orden {instance.id}")
                 try:
                     from deployments.tasks import schedule_og_card_generation

@@ -232,11 +232,15 @@ class OrderViewSet(viewsets.ModelViewSet):
                     }
                 )
 
-                # Si es un item digital (o si tiene diseño asignado), disparar activación de Deployment
-                # Esto ya formaba parte de las especificaciones previas
-                if order.deployment:
-                    order.deployment.status = 'ACTIVE'
-                    order.deployment.save()
+                # Garantizar que el diseño vendido quede LIVE e is_paid=True,
+                # jamás sobreescribiendo a ACTIVE ni mutando plantillas maestras
+                from deployments.models import Deployment
+                order.refresh_from_db(fields=['deployment'])
+                if order.deployment and order.deployment.status != Deployment.StatusChoices.ACTIVE:
+                    if order.deployment.status != Deployment.StatusChoices.LIVE or not order.deployment.is_paid:
+                        order.deployment.status = Deployment.StatusChoices.LIVE
+                        order.deployment.is_paid = True
+                        order.deployment.save(update_fields=['status', 'is_paid'])
 
         except ValidationError as e:
             return Response(e.detail, status=status.HTTP_400_BAD_REQUEST)
@@ -323,25 +327,44 @@ class OrderViewSet(viewsets.ModelViewSet):
         # Vincular diseño si viene de un Sandbox/Draft
         deployment_id = self.request.data.get('deployment')
         if deployment_id:
+            import copy
             from deployments.models import Deployment
             try:
                 dep = Deployment.objects.get(id=deployment_id)
-                # Obtener el rol del propietario actual (si tiene)
-                current_owner_role = None
-                if dep.user:
-                    try:
-                        owner_profile = UserProfile.objects.get(remote_auth_id=dep.user)
-                        current_owner_role = owner_profile.custom_role
-                    except UserProfile.DoesNotExist:
-                        pass
-                        
-                # Transferir propiedad si es anónimo o si pertenecía al Staff (Admin/Diseñador)
-                if dep.user is None or current_owner_role in [UserProfile.Role.ADMIN, UserProfile.Role.DESIGNER]:
-                    dep.user = self.request.user.id
-                    dep.save()
-                
-                # Pasar el objeto completo al save_kwargs
-                save_kwargs['deployment'] = dep
+                target_user_id = (
+                    save_kwargs.get('user')
+                    or serializer.validated_data.get('user')
+                    or self.request.user.id
+                )
+                if dep.status == Deployment.StatusChoices.ACTIVE:
+                    # Jamás transferir ni mutar una plantilla maestra ACTIVE del catálogo:
+                    # clonar un borrador nuevo basado en su producto/diseño para el comprador.
+                    cloned_dep = Deployment.objects.create(
+                        user=target_user_id,
+                        product=dep.product,
+                        status=Deployment.StatusChoices.DRAFT,
+                        is_paid=False,
+                        creation_mode=dep.creation_mode,
+                        custom_data=copy.deepcopy(dep.custom_data) if isinstance(dep.custom_data, dict) else {},
+                    )
+                    save_kwargs['deployment'] = cloned_dep
+                else:
+                    # Obtener el rol del propietario actual (si tiene)
+                    current_owner_role = None
+                    if dep.user:
+                        try:
+                            owner_profile = UserProfile.objects.get(remote_auth_id=dep.user)
+                            current_owner_role = owner_profile.custom_role
+                        except UserProfile.DoesNotExist:
+                            pass
+                            
+                    # Transferir propiedad si es anónimo o si pertenecía al Staff (Admin/Diseñador)
+                    if dep.user is None or current_owner_role in [UserProfile.Role.ADMIN, UserProfile.Role.DESIGNER]:
+                        dep.user = target_user_id
+                        dep.save()
+                    
+                    # Pasar el objeto completo al save_kwargs
+                    save_kwargs['deployment'] = dep
             except Deployment.DoesNotExist:
                 pass
 

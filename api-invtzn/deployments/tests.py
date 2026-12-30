@@ -669,6 +669,212 @@ class TestDeployments:
         deployment.refresh_from_db()
         assert deployment.status == Deployment.StatusChoices.ACTIVE
         assert deployment.slug == 'temp-publish-slug-new'
+        assert deployment.product_id == response.data['product_id']
+        assert deployment.creation_mode == Deployment.CreationMode.CATALOG
+        assert response.data['slug'] == 'temp-publish-slug-new'
+        assert response.data['status'] == Deployment.StatusChoices.ACTIVE
+        assert response.data['creation_mode'] == Deployment.CreationMode.CATALOG
+
+    def test_cannot_delete_active_template_or_catalog_linked_deployment(self):
+        admin_user = User.objects.create_user(username='admin_del_guard', password='password123')
+        UserProfile.objects.create(remote_auth_id=admin_user.id, custom_role=UserProfile.Role.ADMIN)
+        self.client.force_authenticate(user=admin_user)
+
+        # 1. Bloqueo por status == ACTIVE
+        active_dep = Deployment.objects.create(
+            user=admin_user.id,
+            product=self.product,
+            status=Deployment.StatusChoices.ACTIVE,
+            slug='master-protected-active',
+        )
+        res_active = self.client.delete(f'/api/v1/deployments/{active_dep.id}/')
+        assert res_active.status_code == 400
+        assert 'No se puede eliminar una plantilla maestra vinculada al catálogo' in str(res_active.data)
+        assert Deployment.objects.filter(id=active_dep.id).exists()
+
+        # 2. Bloqueo por Product.template_slug aunque status sea DRAFT
+        linked_product = Product.objects.create(
+            name='Catalog Linked Prod',
+            base_price=499.00,
+            product_type='DIGITAL',
+            has_template=True,
+            template_slug='linked-draft-slug',
+        )
+        linked_dep = Deployment.objects.create(
+            user=admin_user.id,
+            product=linked_product,
+            status=Deployment.StatusChoices.DRAFT,
+            slug='linked-draft-slug',
+        )
+        res_linked = self.client.delete(f'/api/v1/deployments/{linked_dep.id}/')
+        assert res_linked.status_code == 400
+        assert Deployment.objects.filter(id=linked_dep.id).exists()
+
+        # 3. Una vez desvinculado del producto y sin status ACTIVE, sí permite eliminar
+        linked_product.template_slug = None
+        linked_product.save()
+        res_ok = self.client.delete(f'/api/v1/deployments/{linked_dep.id}/')
+        assert res_ok.status_code == 204
+        assert not Deployment.objects.filter(id=linked_dep.id).exists()
+
+    def test_renaming_active_template_slug_syncs_product_template_slug(self):
+        admin_user = User.objects.create_user(username='admin_slug_sync', password='password123')
+        UserProfile.objects.create(remote_auth_id=admin_user.id, custom_role=UserProfile.Role.ADMIN)
+        self.client.force_authenticate(user=admin_user)
+
+        catalog_product = Product.objects.create(
+            name='Producto Sincronizado',
+            base_price=699.00,
+            product_type='DIGITAL',
+            has_template=True,
+            template_slug='old-template-slug',
+        )
+        active_dep = Deployment.objects.create(
+            user=admin_user.id,
+            product=catalog_product,
+            status=Deployment.StatusChoices.ACTIVE,
+            slug='old-template-slug',
+        )
+
+        res = self.client.patch(
+            f'/api/v1/deployments/{active_dep.id}/',
+            {'slug': 'new-template-slug'},
+            format='json',
+        )
+        assert res.status_code == 200
+        active_dep.refresh_from_db()
+        catalog_product.refresh_from_db()
+        assert active_dep.slug == 'new-template-slug'
+        assert catalog_product.template_slug == 'new-template-slug'
+
+    def test_publish_product_params_duplicate_protection_and_tier_autodetection(self):
+        from decimal import Decimal
+
+        admin_user = User.objects.create_user(username='admin_publish_tiers', password='password123')
+        UserProfile.objects.create(remote_auth_id=admin_user.id, custom_role=UserProfile.Role.ADMIN)
+        self.client.force_authenticate(user=admin_user)
+
+        # 1. BASIC: bloques avanzados con visible=False, has_music=False, og_* vacíos, trim=0
+        dep_basic = Deployment.objects.create(
+            user=admin_user.id,
+            product=self.product,
+            status=Deployment.StatusChoices.DRAFT,
+            slug='draft-basic-detect',
+            custom_data={
+                'blocks': [
+                    {'id': 'cover', 'type': 'CoverBlock', 'visible': True},
+                    {'id': 'timer', 'type': 'CountdownTimer', 'visible': False},
+                    {'id': 'timeline', 'type': 'TimelineBlock', 'visible': False},
+                    {'id': 'gifts', 'type': 'GiftTableBlock', 'visible': False},
+                    {'id': 'gallery', 'type': 'PhotoCarouselBlock', 'visible': False},
+                ],
+                'has_music': False,
+                'has_timer': False,
+                'has_timeline': False,
+                'has_gift_table': False,
+                'has_photo_carousel': False,
+                'music': {'has_music': False, 'audioStartOffset': 0, 'audioEndOffset': None},
+                'og_title': '   ',
+                'og_description': '',
+                'og_image': '',
+            },
+        )
+        res_basic = self.client.post(
+            f'/api/v1/deployments/{dep_basic.id}/publish-product/',
+            {
+                'name': 'Plantilla Basica Elegante',
+                'slug': 'tpl-basic-elegante',
+                'base_price': '199.50',
+                'description': 'Diseño clásico limpio',
+                'creation_mode': 'CANVAS',
+                'is_active': False,
+            },
+            format='json',
+        )
+        assert res_basic.status_code == 200
+        assert res_basic.data['tier_assigned'] == Product.TierLevel.BASIC
+        assert res_basic.data['creation_mode'] == Deployment.CreationMode.CANVAS
+        assert res_basic.data['status'] == Deployment.StatusChoices.ACTIVE
+        dep_basic.refresh_from_db()
+        prod_basic = Product.objects.get(id=res_basic.data['product_id'])
+        assert dep_basic.product == prod_basic
+        assert dep_basic.creation_mode == Deployment.CreationMode.CANVAS
+        assert prod_basic.base_price == Decimal('199.50')
+        assert prod_basic.description == 'Diseño clásico limpio'
+        assert prod_basic.is_active is False
+
+        # 2. STANDARD: CountdownTimer visible=True y música sin recorte, mientras bloques Premium están visible=False
+        dep_std = Deployment.objects.create(
+            user=admin_user.id,
+            product=self.product,
+            status=Deployment.StatusChoices.DRAFT,
+            slug='draft-std-detect',
+            custom_data={
+                'blocks': [
+                    {'id': 'timer', 'type': 'CountdownTimer', 'visible': True},
+                    {'id': 'timeline', 'type': 'TimelineBlock', 'visible': False},
+                    {'id': 'gifts', 'type': 'GiftTableBlock', 'visible': False},
+                ],
+                'has_music': True,
+                'music': {'has_music': True, 'audioStartOffset': 0, 'audioEndOffset': None},
+            },
+        )
+        res_std = self.client.post(
+            f'/api/v1/deployments/{dep_std.id}/publish-product/',
+            {'name': 'Plantilla Standard', 'slug': 'tpl-standard-auto', 'base_price': '799.00'},
+            format='json',
+        )
+        assert res_std.status_code == 200
+        assert res_std.data['tier_assigned'] == Product.TierLevel.STANDARD
+        assert res_std.data['creation_mode'] == Deployment.CreationMode.CATALOG
+        dep_std.refresh_from_db()
+        assert dep_std.product_id == res_std.data['product_id']
+
+        # 3. PREMIUM: recorte de audio / og_title / bloque Premium visible=True
+        dep_prem = Deployment.objects.create(
+            user=admin_user.id,
+            product=self.product,
+            status=Deployment.StatusChoices.DRAFT,
+            slug='draft-prem-detect',
+            custom_data={
+                'blocks': [
+                    {'id': 'gifts', 'type': 'GiftTableBlock', 'visible': True},
+                ],
+                'music': {'has_music': True, 'audioStartOffset': 25, 'audioEndOffset': 90},
+            },
+        )
+        res_prem = self.client.post(
+            f'/api/v1/deployments/{dep_prem.id}/publish-product/',
+            {'name': 'Plantilla Premium Gala', 'slug': 'tpl-premium-auto', 'base_price': '1399.00'},
+            format='json',
+        )
+        assert res_prem.status_code == 200
+        assert res_prem.data['tier_assigned'] == Product.TierLevel.PREMIUM
+
+        # 4. Override explícito de tier_level y bloqueo de duplicado por template_slug
+        dep_override = Deployment.objects.create(
+            user=admin_user.id,
+            product=self.product,
+            status=Deployment.StatusChoices.DRAFT,
+            slug='draft-override-tier',
+            custom_data={'has_gift_table': True},
+        )
+        # Intentar usar un template_slug ya ocupado por otro producto -> 400
+        res_dup = self.client.post(
+            f'/api/v1/deployments/{dep_override.id}/publish-product/',
+            {'name': 'Duplicado', 'slug': 'tpl-standard-auto'},
+            format='json',
+        )
+        assert res_dup.status_code == 400
+
+        # Con tier_level explícito debe respetar el valor enviado sin auto-detectar
+        res_explicit = self.client.post(
+            f'/api/v1/deployments/{dep_override.id}/publish-product/',
+            {'name': 'Override Standard', 'slug': 'tpl-override-std', 'tier_level': 'STANDARD'},
+            format='json',
+        )
+        assert res_explicit.status_code == 200
+        assert res_explicit.data['tier_assigned'] == Product.TierLevel.STANDARD
 
 
 
